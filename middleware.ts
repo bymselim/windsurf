@@ -24,11 +24,11 @@ export async function middleware(request: NextRequest) {
 
   if (pathname === "/gallery" || pathname.startsWith("/gallery/")) {
     if (!token) {
-      return NextResponse.redirect(new URL("/vip", request.url));
+      return NextResponse.redirect(new URL("/", request.url));
     }
     const payload = await verifySessionToken(token);
     if (!payload) {
-      return NextResponse.redirect(new URL("/vip", request.url));
+      return NextResponse.redirect(new URL("/", request.url));
     }
     return NextResponse.next();
   }

@@ -10,8 +10,8 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Melike SEVİNÇ | Contemporary Art",
-  description: "Çağdaş heykel ve sanat — Melike Sevinç",
+  title: "Melike Sevinc Art Catalog",
+  description: "Exclusive art collection",
 };
 
 export default function RootLayout({
@@ -35,7 +35,7 @@ fbq('init', '1155789919892495');
 fbq('track', 'PageView');`}
         </Script>
       </head>
-      <body className="min-h-screen bg-[#f6f2eb] font-sans text-zinc-900 antialiased">
+      <body className="min-h-screen bg-zinc-950 font-sans text-zinc-100 antialiased">
         <noscript>
           <img
             height="1"
