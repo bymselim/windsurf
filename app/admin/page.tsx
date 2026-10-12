@@ -10,6 +10,12 @@ const NAV = [
   { href: "/erp", label: "ERP", desc: "Sipariş, gider ve raporlar — İş Paneli", icon: "⬡" },
   { href: "/c", label: "Hızlı mesajlar", desc: "Kayıtlı cevaplar — kopyala / yapıştır", icon: "⚡" },
   {
+    href: "/admin/site",
+    label: "Ana Website",
+    desc: "Ana sayfa, ben kimim, iletişim, katalog metin/görselleri",
+    icon: "◈",
+  },
+  {
     href: "/admin/tanidikalan",
     label: "Tanıdık Alan",
     desc: "Sergi kataloğu — görseller ve eser bilgileri",

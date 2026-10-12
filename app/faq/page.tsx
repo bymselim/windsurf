@@ -13,7 +13,7 @@ export default function FAQPage() {
       <header className="border-b border-zinc-800 bg-zinc-900/50">
         <div className="mx-auto max-w-3xl px-4 py-6">
           <Link
-            href="/"
+            href="/vip"
             className="text-sm text-zinc-400 hover:text-amber-500 transition"
           >
             ← Ana sayfaya dön

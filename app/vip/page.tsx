@@ -2,7 +2,8 @@ import Link from "next/link";
 import { getUiSettings } from "@/lib/access-gate-settings";
 import { YetkilendirmeButton } from "@/components/YetkilendirmeButton";
 
-export default async function HomePage() {
+/** VIP galeri giriş kapısı — eski ana sayfa. */
+export default async function VipGalleryHubPage() {
   const ui = await getUiSettings();
   const intro = (ui.galleryIntroTR || ui.galleryIntroEN || "").trim();
   return (
@@ -35,9 +36,14 @@ export default async function HomePage() {
             International Gallery
           </Link>
         </div>
-        <div className="mt-6 pt-6 border-t border-zinc-700/50">
+        <div className="mt-6 border-t border-zinc-700/50 pt-6">
           <YetkilendirmeButton bilingual />
         </div>
+        <p className="mt-6 text-center text-xs text-zinc-600">
+          <Link href="/" className="underline-offset-2 hover:underline">
+            ← Ana site
+          </Link>
+        </p>
       </div>
     </div>
   );
