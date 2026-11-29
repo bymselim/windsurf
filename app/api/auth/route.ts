@@ -10,7 +10,6 @@ import {
 } from "@/lib/phone-credits";
 import {
   getAccessGateSettings,
-  getPasswordForGallery,
   type GalleryType,
 } from "@/lib/access-gate-settings";
 
@@ -83,22 +82,16 @@ export async function POST(request: NextRequest) {
         );
       }
     }
-    const gatePassword = getPasswordForGallery(settings, gallery);
     if (!password || typeof password !== "string") {
       return NextResponse.json(
         { error: "Access password is required." },
         { status: 400 }
       );
     }
-    if (gatePassword && password !== gatePassword) {
+    if (!validateGatePassword(phone, password, gallery)) {
       return NextResponse.json(
         { error: "Invalid access password." },
         { status: 401 }
-      );
-    }
-    if (!gatePassword) {
-      console.warn(
-        `Gallery access password not set for ${gallery} - allowing any password for demo.`
       );
     }
   }

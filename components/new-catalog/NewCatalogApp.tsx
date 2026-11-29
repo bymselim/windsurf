@@ -132,10 +132,12 @@ function CategorySwipeRail({
   category,
   onInquiry,
   currencyMode,
+  priceNote,
 }: {
   category: NewCatalogPublicCategory;
   onInquiry: (work: NewCatalogWork) => void;
   currencyMode: "try" | "usd" | "both";
+  priceNote: string;
 }) {
   const works = category.works;
   const railRef = useRef<HTMLDivElement | null>(null);
@@ -331,6 +333,7 @@ function CategorySwipeRail({
                   : [current.priceTR, current.priceUSD].filter(Boolean).join("  /  ")}
             </div>
           ) : null}
+          {priceNote.trim() ? <p className="tk-price-note">{priceNote.trim()}</p> : null}
           <button
             type="button"
             className="tk-inquiry-btn"
@@ -437,6 +440,7 @@ export function NewCatalogApp() {
                   category={cat}
                   onInquiry={setInquiryWork}
                   currencyMode={currencyMode}
+                  priceNote={catalog.priceNote || ""}
                 />
               </section>
             ))}

@@ -486,6 +486,13 @@
   font-weight: 500;
 }
 
+.tk-price-note {
+  margin: 4px 0 0;
+  color: var(--tk-mute);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
 .tk-inquiry-btn {
   display: inline-flex;
   align-items: center;

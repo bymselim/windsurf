@@ -10,9 +10,7 @@ export async function GET(request: NextRequest) {
   const viewerGallery =
     session?.gallery === "international"
       ? "international"
-      : session?.gallery === "turkish"
-        ? "turkish"
-        : "public";
+      : "turkish";
   const catalog = await buildNewCatalogPublic(viewerGallery);
   return NextResponse.json(catalog, {
     headers: {

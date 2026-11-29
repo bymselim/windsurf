@@ -29,6 +29,8 @@ export type NewCatalogConfig = {
   years: string;
   tagline: string;
   intro: string;
+  /** /new fiyat alanı açıklaması */
+  priceNote: string;
   artistName: string;
   artistRole: string;
   website: string;
@@ -73,12 +75,13 @@ export type NewCatalogPublic = {
   years: string;
   tagline: string;
   intro: string;
+  priceNote: string;
   artistName: string;
   artistRole: string;
   website: string;
   instagram: string;
   /** Session galerisine göre fiyat gösterim modu. */
-  viewerGallery?: "turkish" | "international" | "public";
+  viewerGallery?: "turkish" | "international";
   categories: NewCatalogPublicCategory[];
   updatedAt: string;
 };

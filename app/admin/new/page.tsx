@@ -461,6 +461,15 @@ export default function AdminNewCatalogPage() {
             ))}
           </div>
           <label className="block">
+            <span className={label}>Fiyat açıklama metni</span>
+            <textarea
+              className={`${field} min-h-[72px]`}
+              value={catalog.priceNote ?? ""}
+              onChange={(e) => updateMeta("priceNote", e.target.value)}
+              placeholder="Farklı ölçüler ve renkler için talep edebilirsiniz..."
+            />
+          </label>
+          <label className="block">
             <span className={label}>Giriş metni</span>
             <textarea
               className={`${field} min-h-[80px]`}

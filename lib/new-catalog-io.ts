@@ -3,7 +3,6 @@ import path from "path";
 import { kvGetJson, kvSetJson, isKvAvailable } from "./kv-adapter";
 import { readCategoriesFromFile } from "./categories-io";
 import { readArtworksFromFile, type ArtworkJson } from "./artworks-io";
-import { categoryByName, effectivePriceVariants } from "./category-pricing";
 import {
   slugifyCategoryName,
   type NewCatalogPriceVariant,
@@ -102,6 +101,10 @@ export function normalizeNewCatalog(raw: unknown): NewCatalogConfig | null {
     years: asString(c.years).trim(),
     tagline: asString(c.tagline).trim(),
     intro: asString(c.intro).trim(),
+    priceNote: asString(
+      c.priceNote,
+      "Farklı ölçüler ve renkler için talep edebilirsiniz. İstenilen her ölçü ve renk için talep oluşturabilirsiniz."
+    ).trim(),
     artistName: asString(c.artistName, "Melike Sevinç").trim(),
     artistRole: asString(c.artistRole, "Artist / Sculptor").trim(),
     website: asString(c.website, "https://www.melikesevinc.com").trim(),
@@ -122,6 +125,8 @@ function defaultConfig(categories: NewCatalogCategory[]): NewCatalogConfig {
     tagline: "SCULPTURE · MIXED MEDIA · REAL SILVER",
     intro:
       "A curated selection from the studio collection. Browse by series and explore individual works.",
+    priceNote:
+      "Farklı ölçüler ve renkler için talep edebilirsiniz. İstenilen her ölçü ve renk için talep oluşturabilirsiniz.",
     artistName: "Melike Sevinç",
     artistRole: "Artist / Sculptor",
     website: "https://www.melikesevinc.com",
@@ -234,7 +239,7 @@ function artworkToWork(
   index: number,
   categoryName: string,
   categoryPriceVariants: NewCatalogPriceVariant[] | undefined,
-  viewerGallery: "turkish" | "international" | "public"
+  viewerGallery: "turkish" | "international"
 ): NewCatalogWork {
   const imageUrl = toPublicUrl(art.filename);
   const thumbnailUrl =
@@ -245,10 +250,8 @@ function artworkToWork(
   const title =
     (art.titleTR || art.titleEN || art.category || "Untitled").trim() || "Untitled";
 
-  const sourceVariants =
-    Array.isArray(art.priceVariants) && art.priceVariants.length
-      ? art.priceVariants
-      : categoryPriceVariants;
+  // /new fiyatları tamamen bu ekrandan (kategori varyantları) yönetilir.
+  const sourceVariants = categoryPriceVariants;
 
   const normalizedVariants = Array.isArray(sourceVariants)
     ? sourceVariants
@@ -296,11 +299,10 @@ function artworkToWork(
 }
 
 export async function buildNewCatalogPublic(
-  viewerGallery: "turkish" | "international" | "public" = "public"
+  viewerGallery: "turkish" | "international" = "turkish"
 ): Promise<NewCatalogPublic> {
   const config = await readNewCatalogConfig();
   const artworks = await readArtworksFromFile();
-  const categoriesData = await readCategoriesFromFile();
   const byId = new Map(artworks.map((a) => [a.id, a]));
 
   const categories: NewCatalogPublicCategory[] = config.categories
@@ -310,14 +312,8 @@ export async function buildNewCatalogPublic(
         .map((id, i) => {
           const art = byId.get(id);
           if (!art) return null;
-          const categoryMeta = categoryByName(categoriesData, art.category);
-          const artVariants = effectivePriceVariants(art, categoryMeta);
-          const merged = {
-            ...art,
-            priceVariants: artVariants,
-          };
           return artworkToWork(
-            merged,
+            art,
             i,
             c.name,
             c.priceVariants,
@@ -345,6 +341,7 @@ export async function buildNewCatalogPublic(
     years: config.years,
     tagline: config.tagline,
     intro: config.intro,
+    priceNote: config.priceNote,
     artistName: config.artistName,
     artistRole: config.artistRole,
     website: config.website,
