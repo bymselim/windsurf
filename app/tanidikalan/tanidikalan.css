@@ -263,6 +263,37 @@
   background: #101218;
 }
 
+.tk-photo-collage {
+  padding: clamp(8px, 2vw, 16px);
+}
+
+.tk-collage-grid {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: clamp(6px, 1.8vw, 12px);
+}
+
+.tk-collage-cell {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  background: #101218;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.tk-collage-cell img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
 /* /new mobil: görselin gerçek oranını koru, kırpma yapma */
 @media (max-width: 768px) {
   .tk-photo-natural-mobile .tk-photo {
@@ -428,6 +459,31 @@
   font-size: 1rem;
   letter-spacing: 0.02em;
   color: var(--tk-ink);
+}
+
+.tk-price-list {
+  margin-top: 4px;
+  border-top: 1px solid var(--tk-line);
+  padding-top: 10px;
+  display: grid;
+  gap: 6px;
+}
+
+.tk-price-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 0.9rem;
+}
+
+.tk-price-row span {
+  color: var(--tk-mute);
+}
+
+.tk-price-row strong {
+  color: var(--tk-ink);
+  font-weight: 500;
 }
 
 .tk-inquiry-btn {

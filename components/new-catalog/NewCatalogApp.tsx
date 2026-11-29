@@ -131,17 +131,39 @@ function InquiryModal({
 function CategorySwipeRail({
   category,
   onInquiry,
+  currencyMode,
 }: {
   category: NewCatalogPublicCategory;
   onInquiry: (work: NewCatalogWork) => void;
+  currencyMode: "try" | "usd" | "both";
 }) {
   const works = category.works;
   const railRef = useRef<HTMLDivElement | null>(null);
   const [active, setActive] = useState(0);
 
+  type Slide =
+    | { kind: "single"; key: string; works: [NewCatalogWork] }
+    | { kind: "collage"; key: string; works: NewCatalogWork[] };
+
+  const slides: Slide[] = [];
+  for (let i = 0; i < works.length; i += 5) {
+    const first = works[i];
+    if (first) slides.push({ kind: "single", key: `s-${first.id}`, works: [first] });
+    const collageSet = works.slice(i + 1, i + 5);
+    if (collageSet.length > 0) {
+      slides.push({
+        kind: "collage",
+        key: `c-${collageSet.map((w) => w.id).join("-")}`,
+        works: collageSet,
+      });
+    }
+  }
+
+  const slideCount = slides.length;
+
   const syncActive = useCallback(() => {
     const rail = railRef.current;
-    if (!rail || !works.length) return;
+    if (!rail || !slideCount) return;
     const slides = Array.from(rail.querySelectorAll<HTMLElement>("[data-slide]"));
     if (!slides.length) return;
     const left = rail.scrollLeft;
@@ -155,7 +177,7 @@ function CategorySwipeRail({
       }
     });
     setActive(best);
-  }, [works.length]);
+  }, [slideCount]);
 
   useEffect(() => {
     const rail = railRef.current;
@@ -170,43 +192,70 @@ function CategorySwipeRail({
     return <div className="tk-photo-empty">Bu kategoride seçili eser yok</div>;
   }
 
-  const current = works[active] || works[0];
+  const currentSlide = slides[active] || slides[0];
+  const current = currentSlide?.works?.[0] || works[0];
 
   return (
     <div className="tk-photo-wrap tk-photo-bleed tk-photo-natural-mobile">
       <div className="tk-photo-rail" ref={railRef}>
-        {works.map((work, i) => {
-          const src = work.imageUrl || work.images?.[0] || "";
-          const href = displayMediaSrc(src, 1920);
-          const video = isVideoUrl(src) || work.mediaType === "video";
+        {slides.map((slide, i) => {
+          if (slide.kind === "single") {
+            const work = slide.works[0];
+            const src = work.imageUrl || work.images?.[0] || "";
+            const href = displayMediaSrc(src, 1920);
+            const video = isVideoUrl(src) || work.mediaType === "video";
+            return (
+              <div className="tk-photo" data-slide key={slide.key}>
+                {video ? (
+                  <video
+                    src={href}
+                    controls
+                    playsInline
+                    preload={i === active ? "metadata" : "none"}
+                    aria-label={`${work.title}`}
+                  />
+                ) : (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={href} alt={work.title} loading="lazy" />
+                )}
+              </div>
+            );
+          }
+
           return (
-            <div className="tk-photo" data-slide key={work.id}>
-              {video ? (
-                <video
-                  src={href}
-                  controls
-                  playsInline
-                  preload={i === active ? "metadata" : "none"}
-                  aria-label={`${work.title}`}
-                />
-              ) : (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={href} alt={work.title} loading="lazy" />
-              )}
+            <div className="tk-photo tk-photo-collage" data-slide key={slide.key}>
+              <div className="tk-collage-grid">
+                {slide.works.map((work) => {
+                  const src = work.imageUrl || work.images?.[0] || "";
+                  const href = displayMediaSrc(src, 1200);
+                  return (
+                    <button
+                      key={work.id}
+                      type="button"
+                      className="tk-collage-cell"
+                      onClick={() => onInquiry(work)}
+                      aria-label={`${work.title} için talep`}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={href} alt={work.title} loading="lazy" />
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           );
         })}
       </div>
 
-      {works.length > 1 ? (
+      {slides.length > 1 ? (
         <>
           <div className="tk-dots" role="tablist" aria-label={`${category.name} eserleri`}>
-            {works.map((work, i) => (
+            {slides.map((slide, i) => (
               <button
-                key={work.id}
+                key={slide.key}
                 type="button"
                 className="tk-dot"
-                aria-label={work.title}
+                aria-label={slide.kind === "single" ? "Tekli fotoğraf" : "4lü kolaj"}
                 aria-current={i === active ? "true" : undefined}
                 onClick={() => {
                   railRef.current
@@ -238,7 +287,7 @@ function CategorySwipeRail({
               {current.number} / {current.category}
             </span>
             <span>
-              {active + 1} / {works.length}
+              {active + 1} / {slides.length}
             </span>
           </div>
           <h3 className="tk-work-title">{current.title}</h3>
@@ -250,11 +299,38 @@ function CategorySwipeRail({
               </div>
             ) : null}
           </dl>
-          {(current.priceTR || current.priceUSD) && (
-            <div className="tk-price">
-              {[current.priceTR, current.priceUSD].filter(Boolean).join("  /  ")}
+          {Array.isArray(current.priceVariants) && current.priceVariants.length > 0 ? (
+            <div className="tk-price-list">
+              {current.priceVariants.map((v, i) => {
+                const size = v.sizeEN || v.size;
+                const tr = Number(v.priceTRY) > 0 ? `${Math.round(v.priceTRY).toLocaleString("tr-TR")} ₺` : "";
+                const usd =
+                  Number.isFinite(Number(v.priceUSD)) && Number(v.priceUSD) > 0
+                    ? `$${Math.round(Number(v.priceUSD)).toLocaleString("en-US")}`
+                    : "";
+                const line =
+                  currencyMode === "try"
+                    ? tr
+                    : currencyMode === "usd"
+                      ? usd
+                      : [tr, usd].filter(Boolean).join(" / ");
+                return (
+                  <div key={`${size}-${i}`} className="tk-price-row">
+                    <span>{size}</span>
+                    <strong>{line}</strong>
+                  </div>
+                );
+              })}
             </div>
-          )}
+          ) : (current.priceTR || current.priceUSD) ? (
+            <div className="tk-price">
+              {currencyMode === "try"
+                ? current.priceTR
+                : currencyMode === "usd"
+                  ? current.priceUSD
+                  : [current.priceTR, current.priceUSD].filter(Boolean).join("  /  ")}
+            </div>
+          ) : null}
           <button
             type="button"
             className="tk-inquiry-btn"
@@ -296,6 +372,12 @@ export function NewCatalogApp() {
   const siteHref = catalog.website?.trim() || SITE_URL;
   const heroSrc =
     firstStillUrl(catalog.categories.map((c) => c.coverUrl).filter(Boolean)) || "";
+  const currencyMode =
+    catalog.viewerGallery === "international"
+      ? "usd"
+      : catalog.viewerGallery === "turkish"
+        ? "try"
+        : "both";
 
   return (
     <div className="tk-shell">
@@ -354,6 +436,7 @@ export function NewCatalogApp() {
                 <CategorySwipeRail
                   category={cat}
                   onInquiry={setInquiryWork}
+                  currencyMode={currencyMode}
                 />
               </section>
             ))}

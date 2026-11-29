@@ -3,8 +3,10 @@ import path from "path";
 import { kvGetJson, kvSetJson, isKvAvailable } from "./kv-adapter";
 import { readCategoriesFromFile } from "./categories-io";
 import { readArtworksFromFile, type ArtworkJson } from "./artworks-io";
+import { categoryByName, effectivePriceVariants } from "./category-pricing";
 import {
   slugifyCategoryName,
+  type NewCatalogPriceVariant,
   type NewCatalogCategory,
   type NewCatalogConfig,
   type NewCatalogPickerItem,
@@ -49,6 +51,27 @@ function normalizeCategory(raw: unknown, index: number): NewCatalogCategory | nu
         .map((x) => x.trim())
         .filter(Boolean)
     : [];
+  const variants = Array.isArray(c.priceVariants)
+    ? c.priceVariants
+        .filter(
+          (v): v is NewCatalogPriceVariant =>
+            Boolean(
+              v &&
+                typeof v === "object" &&
+                typeof (v as { size?: unknown }).size === "string" &&
+                typeof (v as { priceTRY?: unknown }).priceTRY === "number"
+            )
+        )
+        .map((v) => ({
+          size: String(v.size || "").trim(),
+          sizeEN: typeof v.sizeEN === "string" ? v.sizeEN : undefined,
+          priceTRY: Number(v.priceTRY) || 0,
+          priceUSD: Number.isFinite(Number(v.priceUSD))
+            ? Number(v.priceUSD)
+            : undefined,
+        }))
+        .filter((v) => v.size && Number.isFinite(v.priceTRY) && v.priceTRY > 0)
+    : [];
   return {
     id: asString(c.id).trim() || slugifyCategoryName(name),
     name,
@@ -58,6 +81,7 @@ function normalizeCategory(raw: unknown, index: number): NewCatalogCategory | nu
         ? c.sortOrder
         : index + 1,
     intro: asString(c.intro).trim(),
+    priceVariants: variants.length ? variants : undefined,
     selectedArtworkIds: Array.from(new Set(ids)),
   };
 }
@@ -208,7 +232,9 @@ export async function writeNewCatalogConfig(
 function artworkToWork(
   art: ArtworkJson,
   index: number,
-  categoryName: string
+  categoryName: string,
+  categoryPriceVariants: NewCatalogPriceVariant[] | undefined,
+  viewerGallery: "turkish" | "international" | "public"
 ): NewCatalogWork {
   const imageUrl = toPublicUrl(art.filename);
   const thumbnailUrl =
@@ -219,6 +245,30 @@ function artworkToWork(
   const title =
     (art.titleTR || art.titleEN || art.category || "Untitled").trim() || "Untitled";
 
+  const sourceVariants =
+    Array.isArray(art.priceVariants) && art.priceVariants.length
+      ? art.priceVariants
+      : categoryPriceVariants;
+
+  const normalizedVariants = Array.isArray(sourceVariants)
+    ? sourceVariants
+        .map((v) => ({
+          size: String(v.size || "").trim(),
+          sizeEN: typeof v.sizeEN === "string" ? v.sizeEN : undefined,
+          priceTRY: Number(v.priceTRY) || 0,
+          priceUSD: Number.isFinite(Number(v.priceUSD))
+            ? Number(v.priceUSD)
+            : undefined,
+        }))
+        .filter((v) => v.size && v.priceTRY > 0)
+    : [];
+
+  const firstVariant = normalizedVariants[0];
+  const priceTRYValue = firstVariant?.priceTRY ?? art.priceTRY;
+  const priceUSDValue =
+    firstVariant?.priceUSD ??
+    (Number.isFinite(art.priceUSD) && art.priceUSD > 0 ? art.priceUSD : 0);
+
   return {
     id: art.id,
     artworkId: art.id,
@@ -228,8 +278,15 @@ function artworkToWork(
     category: categoryName || art.category,
     material: "",
     dimensions: (art.dimensionsCM || "").trim(),
-    priceTR: formatTRY(art.priceTRY),
-    priceUSD: formatUSD(art.priceUSD),
+    priceTR:
+      viewerGallery === "international" && priceUSDValue > 0
+        ? ""
+        : formatTRY(priceTRYValue),
+    priceUSD:
+      viewerGallery === "turkish" && priceTRYValue > 0
+        ? ""
+        : formatUSD(priceUSDValue),
+    priceVariants: normalizedVariants.length ? normalizedVariants : undefined,
     imageUrl,
     thumbnailUrl,
     mediaType,
@@ -238,9 +295,12 @@ function artworkToWork(
   };
 }
 
-export async function buildNewCatalogPublic(): Promise<NewCatalogPublic> {
+export async function buildNewCatalogPublic(
+  viewerGallery: "turkish" | "international" | "public" = "public"
+): Promise<NewCatalogPublic> {
   const config = await readNewCatalogConfig();
   const artworks = await readArtworksFromFile();
+  const categoriesData = await readCategoriesFromFile();
   const byId = new Map(artworks.map((a) => [a.id, a]));
 
   const categories: NewCatalogPublicCategory[] = config.categories
@@ -250,7 +310,19 @@ export async function buildNewCatalogPublic(): Promise<NewCatalogPublic> {
         .map((id, i) => {
           const art = byId.get(id);
           if (!art) return null;
-          return artworkToWork(art, i, c.name);
+          const categoryMeta = categoryByName(categoriesData, art.category);
+          const artVariants = effectivePriceVariants(art, categoryMeta);
+          const merged = {
+            ...art,
+            priceVariants: artVariants,
+          };
+          return artworkToWork(
+            merged,
+            i,
+            c.name,
+            c.priceVariants,
+            viewerGallery
+          );
         })
         .filter((w): w is NewCatalogWork => Boolean(w));
 
@@ -277,6 +349,7 @@ export async function buildNewCatalogPublic(): Promise<NewCatalogPublic> {
     artistRole: config.artistRole,
     website: config.website,
     instagram: config.instagram,
+    viewerGallery,
     categories,
     updatedAt: config.updatedAt,
   };

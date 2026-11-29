@@ -7,11 +7,20 @@ export type NewCatalogCategory = {
   enabled: boolean;
   sortOrder: number;
   intro: string;
+  /** Bu kategori için /new fiyat listesi varyantları (opsiyonel). */
+  priceVariants?: NewCatalogPriceVariant[];
   /**
    * Seçili eser id'leri — sıra = gösterim sırası.
    * İlk eleman kapak / ilk fotoğraf.
    */
   selectedArtworkIds: string[];
+};
+
+export type NewCatalogPriceVariant = {
+  size: string;
+  sizeEN?: string;
+  priceTRY: number;
+  priceUSD?: number;
 };
 
 export type NewCatalogConfig = {
@@ -40,6 +49,7 @@ export type NewCatalogWork = {
   dimensions: string;
   priceTR: string;
   priceUSD: string;
+  priceVariants?: NewCatalogPriceVariant[];
   imageUrl: string;
   thumbnailUrl: string;
   mediaType: "image" | "video";
@@ -67,6 +77,8 @@ export type NewCatalogPublic = {
   artistRole: string;
   website: string;
   instagram: string;
+  /** Session galerisine göre fiyat gösterim modu. */
+  viewerGallery?: "turkish" | "international" | "public";
   categories: NewCatalogPublicCategory[];
   updatedAt: string;
 };

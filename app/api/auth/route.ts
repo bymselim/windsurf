@@ -119,14 +119,13 @@ export async function POST(request: NextRequest) {
   if (phone) {
     await decrementCredits(phone);
   }
-  if (usePhoneBased) {
-    await addGateLog({
-      phone,
-      password,
-      ip,
-      gallery,
-    });
-  }
+  // /artworks girişleri için şifre giriş logu (TR/INT)
+  await addGateLog({
+    phone,
+    password,
+    ip,
+    gallery,
+  });
 
   const logId = await createAccessLogEntry({
     fullName: name || "—",

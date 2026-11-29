@@ -13,8 +13,13 @@ import type {
   NewCatalogCategory,
   NewCatalogConfig,
   NewCatalogPickerItem,
+  NewCatalogPriceVariant,
 } from "@/lib/new-catalog-types";
 import { displayMediaSrc, isVideoUrl } from "@/lib/tanidikalan-media";
+import {
+  applyPercentWithRoundingTry,
+  applyPercentWithRoundingUsd,
+} from "@/lib/category-pricing";
 
 export default function AdminNewCatalogPage() {
   const router = useRouter();
@@ -27,6 +32,7 @@ export default function AdminNewCatalogPage() {
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState("");
   const [loadError, setLoadError] = useState("");
+  const [pricePercent, setPricePercent] = useState("");
 
   const activeCat = useMemo(
     () => catalog?.categories.find((c) => c.id === activeCatId) || null,
@@ -113,6 +119,88 @@ export default function AdminNewCatalogPage() {
         ),
       };
     });
+  };
+
+  const normalizeVariants = (variants: NewCatalogPriceVariant[] | undefined) =>
+    (Array.isArray(variants) ? variants : [])
+      .map((v) => ({
+        size: String(v.size || "").trim(),
+        sizeEN: String(v.sizeEN || "").trim() || undefined,
+        priceTRY: Number(v.priceTRY) || 0,
+        priceUSD: Number.isFinite(Number(v.priceUSD)) ? Number(v.priceUSD) : undefined,
+      }))
+      .filter((v) => v.size && v.priceTRY > 0);
+
+  const patchActiveCategoryVariants = (variants: NewCatalogPriceVariant[]) => {
+    if (!activeCat) return;
+    patchCategory(activeCat.id, { priceVariants: normalizeVariants(variants) });
+  };
+
+  const addVariantRow = () => {
+    if (!activeCat) return;
+    const next = [...(activeCat.priceVariants ?? [])];
+    next.push({ size: "", sizeEN: "", priceTRY: 0, priceUSD: 0 });
+    patchActiveCategoryVariants(next);
+  };
+
+  const updateVariantRow = (
+    index: number,
+    patch: Partial<NewCatalogPriceVariant>
+  ) => {
+    if (!activeCat) return;
+    const next = [...(activeCat.priceVariants ?? [])];
+    if (!next[index]) return;
+    next[index] = { ...next[index], ...patch };
+    patchActiveCategoryVariants(next);
+  };
+
+  const removeVariantRow = (index: number) => {
+    if (!activeCat) return;
+    const next = [...(activeCat.priceVariants ?? [])];
+    next.splice(index, 1);
+    patchActiveCategoryVariants(next);
+  };
+
+  const applyPercentToCategory = (categoryId: string, percent: number) => {
+    const cat = catalog?.categories.find((c) => c.id === categoryId);
+    if (!cat) return;
+    const base = normalizeVariants(cat.priceVariants);
+    if (!base.length) return;
+    const next = base.map((v) => ({
+      ...v,
+      priceTRY: applyPercentWithRoundingTry(v.priceTRY, percent),
+      priceUSD:
+        typeof v.priceUSD === "number" && Number.isFinite(v.priceUSD)
+          ? applyPercentWithRoundingUsd(v.priceUSD, percent)
+          : undefined,
+    }));
+    patchCategory(categoryId, { priceVariants: next });
+  };
+
+  const applyPercentAllCategories = () => {
+    if (!catalog) return;
+    const p = Number(String(pricePercent).replace(",", "."));
+    if (!Number.isFinite(p) || p < -80 || p > 500) {
+      setMessage("❌ Geçerli bir yüzde girin (-80 ile 500)");
+      return;
+    }
+    const nextCats = catalog.categories.map((cat) => {
+      const vars = normalizeVariants(cat.priceVariants);
+      if (!vars.length) return cat;
+      return {
+        ...cat,
+        priceVariants: vars.map((v) => ({
+          ...v,
+          priceTRY: applyPercentWithRoundingTry(v.priceTRY, p),
+          priceUSD:
+            typeof v.priceUSD === "number" && Number.isFinite(v.priceUSD)
+              ? applyPercentWithRoundingUsd(v.priceUSD, p)
+              : undefined,
+        })),
+      };
+    });
+    setCatalog({ ...catalog, categories: nextCats });
+    setMessage(`✅ /new kategori fiyatlarına %${p} uygulandı (kaydetmeyi unutma).`);
   };
 
   const toggleArtwork = (artworkId: string) => {
@@ -285,6 +373,69 @@ export default function AdminNewCatalogPage() {
         {message ? <p className="text-sm text-zinc-300">{message}</p> : null}
 
         <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-medium">/new fiyat listesi</h2>
+            <div className="flex items-center gap-2">
+              <input
+                className="w-28 rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-sm"
+                placeholder="% (örn 10, -5)"
+                value={pricePercent}
+                onChange={(e) => setPricePercent(e.target.value)}
+              />
+              <button
+                type="button"
+                className="px-3 py-1.5 rounded border border-zinc-700 text-xs"
+                onClick={applyPercentAllCategories}
+              >
+                Tüm kategorilere % uygula
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-auto rounded-lg border border-zinc-800">
+            <table className="min-w-full text-xs">
+              <thead className="bg-zinc-900/80 text-zinc-400">
+                <tr>
+                  <th className="px-3 py-2 text-left">Kategori</th>
+                  <th className="px-3 py-2 text-left">Varyant</th>
+                  <th className="px-3 py-2 text-left">TRY</th>
+                  <th className="px-3 py-2 text-left">USD</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sortedCats.flatMap((cat) => {
+                  const vars = normalizeVariants(cat.priceVariants);
+                  if (!vars.length) {
+                    return (
+                      <tr key={`${cat.id}-empty`} className="border-t border-zinc-800">
+                        <td className="px-3 py-2">{cat.name}</td>
+                        <td className="px-3 py-2 text-zinc-500" colSpan={3}>
+                          Kategori varyantı yok (artworks fiyatları kullanılır)
+                        </td>
+                      </tr>
+                    );
+                  }
+                  return vars.map((v, i) => (
+                    <tr key={`${cat.id}-${i}`} className="border-t border-zinc-800">
+                      <td className="px-3 py-2">{i === 0 ? cat.name : ""}</td>
+                      <td className="px-3 py-2">{v.size}</td>
+                      <td className="px-3 py-2">
+                        {Math.round(v.priceTRY).toLocaleString("tr-TR")} ₺
+                      </td>
+                      <td className="px-3 py-2">
+                        {typeof v.priceUSD === "number" && v.priceUSD > 0
+                          ? `$${Math.round(v.priceUSD).toLocaleString("en-US")}`
+                          : "—"}
+                      </td>
+                    </tr>
+                  ));
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-3">
           <h2 className="font-medium">Sayfa metinleri</h2>
           <div className="grid md:grid-cols-2 gap-3">
             {(
@@ -409,6 +560,101 @@ export default function AdminNewCatalogPage() {
                     }
                   />
                 </label>
+
+                <div className="rounded-xl border border-zinc-800 bg-zinc-950/50 p-3 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-medium text-zinc-200">
+                      /new fiyat varyantları (kategori bazlı)
+                    </h3>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        className="px-2 py-1 text-[11px] border border-zinc-700 rounded"
+                        onClick={addVariantRow}
+                      >
+                        + Varyant
+                      </button>
+                      <button
+                        type="button"
+                        className="px-2 py-1 text-[11px] border border-zinc-700 rounded"
+                        onClick={() => {
+                          const p = Number(String(pricePercent).replace(",", "."));
+                          if (!Number.isFinite(p)) {
+                            setMessage("❌ Yüzde değeri geçersiz");
+                            return;
+                          }
+                          applyPercentToCategory(activeCat.id, p);
+                          setMessage(
+                            `✅ ${activeCat.name} kategorisindeki /new fiyatlarına %${p} uygulandı.`
+                          );
+                        }}
+                      >
+                        Kategoriye % uygula
+                      </button>
+                    </div>
+                  </div>
+
+                  {(activeCat.priceVariants ?? []).length === 0 ? (
+                    <p className="text-xs text-zinc-500">
+                      Varyant yoksa /new fiyatları artworks kaydından gelir.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {(activeCat.priceVariants ?? []).map((v, index) => (
+                        <div
+                          key={`${activeCat.id}-v-${index}`}
+                          className="grid grid-cols-12 gap-2 rounded-lg border border-zinc-800 p-2"
+                        >
+                          <input
+                            className="col-span-12 md:col-span-3 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-sm"
+                            placeholder="Ölçü (TR)"
+                            value={v.size}
+                            onChange={(e) =>
+                              updateVariantRow(index, { size: e.target.value })
+                            }
+                          />
+                          <input
+                            className="col-span-12 md:col-span-3 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-sm"
+                            placeholder="Size (EN)"
+                            value={v.sizeEN ?? ""}
+                            onChange={(e) =>
+                              updateVariantRow(index, { sizeEN: e.target.value })
+                            }
+                          />
+                          <input
+                            className="col-span-6 md:col-span-2 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-sm"
+                            placeholder="TRY"
+                            type="number"
+                            value={v.priceTRY ?? 0}
+                            onChange={(e) =>
+                              updateVariantRow(index, {
+                                priceTRY: Number(e.target.value) || 0,
+                              })
+                            }
+                          />
+                          <input
+                            className="col-span-6 md:col-span-2 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-sm"
+                            placeholder="USD"
+                            type="number"
+                            value={v.priceUSD ?? 0}
+                            onChange={(e) =>
+                              updateVariantRow(index, {
+                                priceUSD: Number(e.target.value) || 0,
+                              })
+                            }
+                          />
+                          <button
+                            type="button"
+                            className="col-span-12 md:col-span-2 rounded border border-red-500/40 px-2 py-1 text-xs text-red-300"
+                            onClick={() => removeVariantRow(index)}
+                          >
+                            Sil
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
 
                 {selectedOrdered.length > 0 ? (
                   <div className="space-y-2">
