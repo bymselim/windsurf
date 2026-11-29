@@ -173,7 +173,7 @@ function CategorySwipeRail({
   const current = works[active] || works[0];
 
   return (
-    <div className="tk-photo-wrap tk-photo-bleed">
+    <div className="tk-photo-wrap tk-photo-bleed tk-photo-natural-mobile">
       <div className="tk-photo-rail" ref={railRef}>
         {works.map((work, i) => {
           const src = work.imageUrl || work.images?.[0] || "";

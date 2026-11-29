@@ -263,6 +263,27 @@
   background: #101218;
 }
 
+/* /new mobil: görselin gerçek oranını koru, kırpma yapma */
+@media (max-width: 768px) {
+  .tk-photo-natural-mobile .tk-photo {
+    height: auto;
+    min-height: 0;
+    max-height: min(82dvh, 860px);
+    display: grid;
+    place-items: center;
+    padding: 0;
+  }
+
+  .tk-photo-natural-mobile .tk-photo img,
+  .tk-photo-natural-mobile .tk-photo video {
+    width: 100%;
+    height: auto;
+    max-height: min(82dvh, 860px);
+    object-fit: contain;
+    object-position: center;
+  }
+}
+
 .tk-photo-empty {
   min-height: 220px;
   display: grid;

@@ -4,7 +4,11 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { getAdminAuthHeaders } from "@/lib/admin-auth-client";
+import {
+  adminFetch,
+  alertUnlessAdminAuthError,
+  getAdminAuthHeaders,
+} from "@/lib/admin-auth-client";
 import { InfoTip } from "@/components/admin/InfoTip";
 
 const PAGE_SIZE = 50;
@@ -529,9 +533,8 @@ export default function ArtworksAdminPage() {
       setPercentAdjustLoading(true);
       setPercentAdjustMessage("");
       try {
-        const res = await fetch("/api/admin/artworks/apply-price-percent", {
+        const res = await adminFetch("/api/admin/artworks/apply-price-percent", {
           method: "POST",
-          credentials: "include",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ ids, percent: p }),
         });
@@ -545,8 +548,13 @@ export default function ArtworksAdminPage() {
           `${n} eser güncellendi (kaydedildi). Not: kategori fiyat listesi kullanan ve kendi varyantı olmayan eserlerde galeri fiyatı Kategoriler’den gelir.`
         );
         await loadArtworks();
-      } catch {
-        setPercentAdjustMessage("İstek hatası.");
+      } catch (e) {
+        alertUnlessAdminAuthError(e, "İstek hatası.");
+        setPercentAdjustMessage(
+          e instanceof Error && e.name === "AdminAuthError"
+            ? "Oturum süresi doldu. Tekrar giriş yapın."
+            : "İstek hatası."
+        );
       } finally {
         setPercentAdjustLoading(false);
       }
@@ -704,10 +712,9 @@ export default function ArtworksAdminPage() {
     setBulkEditStatus("");
     setBulkEditStatusKind("");
     try {
-      const res = await fetch("/api/admin/artworks/bulk", {
+      const res = await adminFetch("/api/admin/artworks/bulk", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        credentials: "include",
         body: JSON.stringify({ ids: selectedIdList, patch }),
       });
       const json = await res.json().catch(() => ({}));
@@ -722,8 +729,13 @@ export default function ArtworksAdminPage() {
       clearSelection();
       await loadArtworks();
       window.setTimeout(() => setBulkEditStatus(""), 2500);
-    } catch {
-      setBulkEditStatus("Bulk update failed");
+    } catch (e) {
+      alertUnlessAdminAuthError(e, "Bulk update failed");
+      setBulkEditStatus(
+        e instanceof Error && e.name === "AdminAuthError"
+          ? "Oturum süresi doldu"
+          : "Bulk update failed"
+      );
       setBulkEditStatusKind("error");
     } finally {
       setBulkEditSaving(false);

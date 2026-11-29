@@ -1,13 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { verifyAdminAuth } from "@/lib/admin-auth-server";
 import { readArtworksFromFile, writeArtworksToFile } from "@/lib/artworks-io";
 import { bumpArtworkStoredPrices } from "@/lib/category-pricing";
 
 export const dynamic = "force-dynamic";
 
-const COOKIE_NAME = "admin_session";
-
 export async function POST(request: NextRequest) {
-  if (request.cookies.get(COOKIE_NAME)?.value !== "1") {
+  if (!(await verifyAdminAuth(request))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

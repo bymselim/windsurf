@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { verifyAdminAuth } from "@/lib/admin-auth-server";
 import { readArtworksFromFile, writeArtworksToFile, type PriceVariant } from "@/lib/artworks-io";
 import { dimensionsCMToIN } from "@/lib/dimensions";
 
-const COOKIE_NAME = "admin_session";
+export const dynamic = "force-dynamic";
 
 type BulkPatch = {
   titleTR?: string;
@@ -18,7 +19,7 @@ type BulkPatch = {
 };
 
 export async function PUT(request: NextRequest) {
-  if (request.cookies.get(COOKIE_NAME)?.value !== "1") {
+  if (!(await verifyAdminAuth(request))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
