@@ -605,7 +605,7 @@ export default function AdminNewCatalogPage() {
 
                   {(activeCat.priceVariants ?? []).length === 0 ? (
                     <p className="text-xs text-zinc-500">
-                      Varyant yoksa /new fiyatları artworks kaydından gelir.
+                      Varyant yoksa bu kategoride fiyat satırı gösterilmez.
                     </p>
                   ) : (
                     <div className="space-y-2">

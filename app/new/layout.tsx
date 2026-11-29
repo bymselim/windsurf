@@ -20,7 +20,7 @@ export const metadata: Metadata = {
   title: "Melike Sevinç — Selected Works",
   description:
     "Curated sculptural works by category. Mixed media, resin and real silver plating.",
-  robots: { index: true, follow: true },
+  robots: { index: false, follow: false },
   openGraph: {
     title: "Melike Sevinç — Selected Works",
     description: "Sculpture · Mixed Media · Real Silver",

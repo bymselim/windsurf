@@ -178,7 +178,7 @@ export function AuthGate({ gallery }: AuthGateProps = {}) {
       if (json.token && typeof window !== "undefined") {
         localStorage.setItem(STORAGE_KEY, json.token);
       }
-      window.location.href = json.redirect ?? (gallery === "international" ? "/international/gallery" : "/turkish/gallery");
+      window.location.href = json.redirect ?? "/new";
     } catch {
       setError("Something went wrong. Please try again.");
     }

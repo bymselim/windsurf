@@ -29,7 +29,7 @@ export function SelimGate() {
       if (json.token && typeof window !== "undefined") {
         localStorage.setItem(STORAGE_KEY, json.token);
       }
-      window.location.href = json.redirect ?? "/turkish/gallery";
+      window.location.href = json.redirect ?? "/new";
     } catch {
       setError("Bir hata oluştu. Lütfen tekrar deneyin.");
     } finally {

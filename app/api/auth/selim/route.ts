@@ -46,6 +46,6 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({
     success: true,
     token,
-    redirect: "/turkish/gallery",
+    redirect: "/new",
   });
 }

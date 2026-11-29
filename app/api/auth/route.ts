@@ -130,11 +130,9 @@ export async function POST(request: NextRequest) {
   });
 
   const token = await createSession(name || "Guest", gallery, logId);
-  const redirect =
-    gallery === "international" ? "/international/gallery" : "/turkish/gallery";
   return NextResponse.json({
     success: true,
     token,
-    redirect,
+    redirect: "/new",
   });
 }
