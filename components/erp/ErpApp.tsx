@@ -1777,6 +1777,9 @@ Saygılarımla`;
     const reklam = exp
       .filter((e) => e.kat?.includes("Reklam"))
       .reduce((s, e) => s + (+e.tutar || 0), 0);
+    const hammadde = exp
+      .filter((e) => e.kat?.includes("Hammadde"))
+      .reduce((s, e) => s + (+e.tutar || 0), 0);
     const salaryBuckets = sumSalaryBuckets(exp, salaryAlloc);
     const maas = salaryBuckets.total;
     const nakliye = exp
@@ -1791,6 +1794,12 @@ Saygılarımla`;
         [`${label} ciroda yüzdesi`, pct(amount, topToplam), "var(--amber)"],
         [`${label} birim maliyeti`, avg(amount, topAdet), ""],
         [`${label} sipariş maliyeti`, avg(amount, sipAdet), ""],
+      ] as [string, string, string][];
+    const costBlock = (totalLabel: string, amount: number) =>
+      [
+        [totalLabel, fmtM(amount), "var(--red)"],
+        ["Birim başı parça maliyeti", avg(amount, topAdet), ""],
+        ["Sipariş başı maliyet", avg(amount, sipAdet), ""],
       ] as [string, string, string][];
 
     const week = orders
@@ -1807,6 +1816,23 @@ Saygılarımla`;
     const allAlacak = computeAlacak(orders);
     const allGider = expenses.reduce((s, e) => s + (+e.tutar || 0), 0);
     const tahRate = allToplam ? Math.round((allTah / allToplam) * 100) : 0;
+    const netKar = allTah - allGider;
+    const partnerShare = netKar / 2;
+    const activeMonthKeys = new Set<string>();
+    for (const o of orders) {
+      const m = dateMonthKey(o.tarih);
+      if (m) activeMonthKeys.add(m);
+      if (o.closedAt) {
+        const cm = dateMonthKey(o.closedAt);
+        if (cm) activeMonthKeys.add(cm);
+      }
+    }
+    for (const e of expenses) {
+      const m = dateMonthKey(e.tarih);
+      if (m) activeMonthKeys.add(m);
+    }
+    const activeMonthCount = activeMonthKeys.size || 1;
+    const partnerMonthlyAvg = partnerShare / activeMonthCount;
 
     const months = buildMonthlyTahsilatMap(orders);
     const monthlyEntries = Object.entries(months).sort().slice(-8) as [string, number][];
@@ -1906,11 +1932,9 @@ Saygılarımla`;
         ["Birim başı reklam maliyeti", avg(reklam, topAdet), ""],
         ["Sipariş başı reklam maliyeti", avg(reklam, sipAdet), ""],
       ] as [string, string, string][],
-      cost: [
-        ["Toplam gider", fmtM(topGider), "var(--red)"],
-        ["Birim başı parça maliyeti", avg(topGider, topAdet), ""],
-        ["Sipariş başı maliyet", avg(topGider, sipAdet), ""],
-      ] as [string, string, string][],
+      cost: costBlock("Toplam gider", topGider),
+      costHammadde: costBlock("Hammadde gideri", hammadde),
+      costAll: costBlock("Tüm giderler", topGider),
       salary: [
         ["Toplam maaş gideri", fmtM(maas), ""],
         ["Maaşların ciroda yüzdesi", pct(maas, topToplam), "var(--amber)"],
@@ -1936,6 +1960,10 @@ Saygılarımla`;
       allTah,
       allAlacak,
       allGider,
+      netKar,
+      partnerShare,
+      partnerMonthlyAvg,
+      activeMonthCount,
       monthlyEntries,
       mMax,
       expKatGroups,
@@ -3083,9 +3111,21 @@ Saygılarımla`;
                   <table className="report-table">
                     <tbody id="r-ads">{reportRows(reports.ads)}</tbody>
                   </table>
-                  <div className="report-section">Hammadde / Genel Maliyet</div>
+                  <div className="report-section">Hammadde</div>
+                  <p className="hint" style={{ margin: "6px 14px 0" }}>
+                    Sadece gider kategorisi “Hammadde” olan kayıtlar.
+                  </p>
                   <table className="report-table">
-                    <tbody id="r-cost">{reportRows(reports.cost)}</tbody>
+                    <tbody id="r-cost-hammadde">
+                      {reportRows(reports.costHammadde)}
+                    </tbody>
+                  </table>
+                  <div className="report-section">Tüm giderler / birim maliyet</div>
+                  <p className="hint" style={{ margin: "6px 14px 0" }}>
+                    Dönemdeki bütün gider kalemleri (hammadde, maaş, reklam, kargo…).
+                  </p>
+                  <table className="report-table">
+                    <tbody id="r-cost">{reportRows(reports.costAll)}</tbody>
                   </table>
                   <div className="report-section">Üretim Maaşlar</div>
                   <p className="hint" style={{ margin: "6px 14px 0" }}>
@@ -3169,9 +3209,31 @@ Saygılarımla`;
                           ["Toplam Gider", reports.allGider, "var(--red)"],
                           [
                             "Net Kar",
-                            reports.allTah - reports.allGider,
-                            reports.allTah - reports.allGider >= 0
-                              ? "var(--blue)"
+                            reports.netKar,
+                            reports.netKar >= 0 ? "var(--blue)" : "var(--red)",
+                          ],
+                          [
+                            "Selim payı (%50)",
+                            reports.partnerShare,
+                            reports.partnerShare >= 0 ? "var(--blue)" : "var(--red)",
+                          ],
+                          [
+                            "Melike payı (%50)",
+                            reports.partnerShare,
+                            reports.partnerShare >= 0 ? "var(--blue)" : "var(--red)",
+                          ],
+                          [
+                            "Selim ort. aylık",
+                            reports.partnerMonthlyAvg,
+                            reports.partnerMonthlyAvg >= 0
+                              ? "var(--green)"
+                              : "var(--red)",
+                          ],
+                          [
+                            "Melike ort. aylık",
+                            reports.partnerMonthlyAvg,
+                            reports.partnerMonthlyAvg >= 0
+                              ? "var(--green)"
                               : "var(--red)",
                           ],
                         ] as const
@@ -3190,6 +3252,10 @@ Saygılarımla`;
                           <span style={{ fontWeight: 500, color: c }}>{fmtM(v)}</span>
                         </div>
                       ))}
+                      <p className="hint" style={{ marginTop: 10 }}>
+                        Ort. aylık = kişi payı ÷ {reports.activeMonthCount} aktif ay
+                        (sipariş veya gider tarihi olan aylar).
+                      </p>
                     </div>
                   </div>
                   <div className="card" style={{ margin: 0 }}>

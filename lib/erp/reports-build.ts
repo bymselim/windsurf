@@ -24,7 +24,10 @@ export interface ErpReportSnapshot {
   averages: ReportRow[];
   revenue: ReportRow[];
   ads: ReportRow[];
+  /** @deprecated costAll ile aynı — geriye uyumluluk */
   cost: ReportRow[];
+  costHammadde: ReportRow[];
+  costAll: ReportRow[];
   /** @deprecated toplam — salaryProduction / salaryManagement kullan */
   salary: ReportRow[];
   salaryProduction: ReportRow[];
@@ -94,11 +97,19 @@ export function buildErpReportSnapshot(
   const reklam = exp
     .filter((e) => e.kat?.includes("Reklam"))
     .reduce((s, e) => s + (+e.tutar || 0), 0);
+  const hammadde = exp
+    .filter((e) => e.kat?.includes("Hammadde"))
+    .reduce((s, e) => s + (+e.tutar || 0), 0);
   const buckets = sumSalaryBuckets(exp, salaryAllocation);
   const maas = buckets.total;
   const nakliye = exp
     .filter((e) => e.kat?.includes("Kargo") || e.kat?.includes("Nakliye"))
     .reduce((s, e) => s + (+e.tutar || 0), 0);
+  const costBlock = (totalLabel: string, amount: number): ReportRow[] => [
+    [totalLabel, fmtM(amount)],
+    ["Birim başı parça maliyeti", avg(amount, topAdet)],
+    ["Sipariş başı maliyet", avg(amount, sipAdet)],
+  ];
 
   const allToplam = computeToplamCiro(orders);
   const allTah = computeTahsilat(orders);
@@ -154,11 +165,9 @@ export function buildErpReportSnapshot(
       ["Birim başı reklam maliyeti", avg(reklam, topAdet)],
       ["Sipariş başı reklam maliyeti", avg(reklam, sipAdet)],
     ],
-    cost: [
-      ["Toplam gider", fmtM(topGider)],
-      ["Birim başı parça maliyeti", avg(topGider, topAdet)],
-      ["Sipariş başı maliyet", avg(topGider, sipAdet)],
-    ],
+    cost: costBlock("Toplam gider", topGider),
+    costHammadde: costBlock("Hammadde gideri", hammadde),
+    costAll: costBlock("Tüm giderler", topGider),
     salary: [
       ["Toplam maaş gideri", fmtM(maas)],
       ["Maaşların ciroda yüzdesi", pct(maas, topToplam)],

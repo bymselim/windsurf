@@ -119,7 +119,8 @@ function snapshotToText(s: ErpReportSnapshot, ym: string): string {
     reportBlock("Ortalamalar", s.averages),
     reportBlock("Ciro Analizi", s.revenue),
     reportBlock("Reklam Maliyetleri", s.ads),
-    reportBlock("Hammadde / Genel Maliyet", s.cost),
+    reportBlock("Hammadde", s.costHammadde),
+    reportBlock("Tüm giderler / birim maliyet", s.costAll),
     reportBlock("Üretim Maaşlar", s.salaryProduction),
     reportBlock("Yönetim Maaşlar", s.salaryManagement),
     ...(s.salaryUnassigned[0]?.[1] &&
@@ -371,7 +372,8 @@ export function buildMonthlyReportEmail(
     <p style="margin:12px 0 4px;font-weight:600;">En büyük gider kalemleri</p>
     <table style="border-collapse:collapse;width:100%;">${tableRows(analysis.topExpenses)}</table>
     ${section("Reklam", snap.ads)}
-    ${section("Maliyet", snap.cost)}
+    ${section("Hammadde", snap.costHammadde)}
+    ${section("Tüm giderler / birim maliyet", snap.costAll)}
     ${section("Üretim Maaşlar", snap.salaryProduction)}
     ${section("Yönetim Maaşlar", snap.salaryManagement)}
     ${
