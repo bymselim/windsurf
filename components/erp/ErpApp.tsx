@@ -427,6 +427,87 @@ function renderProductCatRevenueChart(
   });
 }
 
+type PieSlice = { label: string; value: number; color: string };
+
+function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
+  const rad = ((angleDeg - 90) * Math.PI) / 180;
+  return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+}
+
+function describeArc(
+  cx: number,
+  cy: number,
+  r: number,
+  startAngle: number,
+  endAngle: number
+): string {
+  const start = polarToCartesian(cx, cy, r, endAngle);
+  const end = polarToCartesian(cx, cy, r, startAngle);
+  const large = endAngle - startAngle > 180 ? 1 : 0;
+  return `M ${cx} ${cy} L ${end.x} ${end.y} A ${r} ${r} 0 ${large} 1 ${start.x} ${start.y} Z`;
+}
+
+function ReportPieChart({ slices }: { slices: PieSlice[] }) {
+  const total = slices.reduce((s, x) => s + Math.max(0, x.value), 0);
+  if (!total || !slices.length) {
+    return <div className="empty">Pasta için veri yok</div>;
+  }
+  const size = 220;
+  const cx = size / 2;
+  const cy = size / 2;
+  const r = 96;
+  let cursor = 0;
+  const paths = slices.map((slice) => {
+    const portion = Math.max(0, slice.value) / total;
+    const sweep = portion * 360;
+    const start = cursor;
+    const end = cursor + sweep;
+    cursor = end;
+    // Tek dilim tüm dairyse path bozulur — tam daire çiz
+    const d =
+      sweep >= 359.9
+        ? `M ${cx} ${cy - r} A ${r} ${r} 0 1 1 ${cx - 0.01} ${cy - r} Z`
+        : describeArc(cx, cy, r, start, end);
+    return { ...slice, d, pct: portion * 100 };
+  });
+
+  return (
+    <div className="pie-wrap">
+      <svg
+        className="pie-svg"
+        viewBox={`0 0 ${size} ${size}`}
+        width={size}
+        height={size}
+        role="img"
+        aria-label="Ciro dağılım pastası"
+      >
+        {paths.map((p) => (
+          <path key={p.label} d={p.d} fill={p.color} stroke="var(--bg2)" strokeWidth={1}>
+            <title>
+              {p.label}: {fmtM(p.value)} ({p.pct.toFixed(1)}%)
+            </title>
+          </path>
+        ))}
+      </svg>
+      <div className="pie-legend">
+        {paths.map((p) => (
+          <div className="pie-legend-row" key={p.label}>
+            <span className="pie-swatch" style={{ background: p.color }} />
+            <span className="pie-legend-label">{p.label}</span>
+            <span className="pie-legend-val">
+              {fmtM(p.value)}
+              <span className="pie-legend-pct"> · {p.pct.toFixed(1)}%</span>
+            </span>
+          </div>
+        ))}
+        <div className="pie-legend-total">
+          Toplam (pasta) <strong>{fmtM(total)}</strong>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function MonthBox({
   ms,
   orders,
@@ -1834,6 +1915,37 @@ Saygılarımla`;
     const activeMonthCount = activeMonthKeys.size || 1;
     const partnerMonthlyAvg = partnerShare / activeMonthCount;
 
+    const allMaas = sumSalaryBuckets(expenses, salaryAlloc).total;
+    const allKira = expenses
+      .filter((e) => e.kat?.includes("Kira"))
+      .reduce((s, e) => s + (+e.tutar || 0), 0);
+    const allHammadde = expenses
+      .filter((e) => e.kat?.includes("Hammadde"))
+      .reduce((s, e) => s + (+e.tutar || 0), 0);
+    const allDigerGider = Math.max(
+      0,
+      allGider - allMaas - allKira - allHammadde
+    );
+    const pieSlices: PieSlice[] = (
+      [
+        { label: "Kar", value: Math.max(0, netKar), color: "#4ade80" },
+        {
+          label: "Bekleyen (alacak)",
+          value: Math.max(0, allAlacak),
+          color: "#fbbf24",
+        },
+        { label: "Maaşlar", value: allMaas, color: "#a78bfa" },
+        { label: "Kira", value: allKira, color: "#60a5fa" },
+        { label: "Hammadde", value: allHammadde, color: "#fb923c" },
+        { label: "Diğer giderler", value: allDigerGider, color: "#f87171" },
+        {
+          label: "Açık (gider > tahsilat)",
+          value: Math.max(0, -netKar),
+          color: "#94a3b8",
+        },
+      ] as PieSlice[]
+    ).filter((s) => s.value > 0);
+
     const months = buildMonthlyTahsilatMap(orders);
     const monthlyEntries = Object.entries(months).sort().slice(-8) as [string, number][];
     const mMax = Math.max(...monthlyEntries.map(([, v]) => v), 1);
@@ -1964,6 +2076,7 @@ Saygılarımla`;
       partnerShare,
       partnerMonthlyAvg,
       activeMonthCount,
+      pieSlices,
       monthlyEntries,
       mMax,
       expKatGroups,
@@ -3305,6 +3418,14 @@ Saygılarımla`;
                       )}
                     </div>
                   </div>
+                </div>
+                <div className="card" style={{ marginTop: 14 }}>
+                  <div className="card-title">Ciro dağılımı (pasta)</div>
+                  <p className="hint" style={{ marginBottom: 12 }}>
+                    Kar, bekleyen alacak, maaşlar, kira, hammadde ve diğer giderler.
+                    Dilimler yaklaşık tahsilat + alacak (ciro) üzerinden.
+                  </p>
+                  <ReportPieChart slices={reports.pieSlices} />
                 </div>
               </section>
             </div>

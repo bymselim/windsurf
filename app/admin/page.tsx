@@ -10,29 +10,24 @@ const NAV = [
   { href: "/erp", label: "ERP", desc: "Sipariş, gider ve raporlar — İş Paneli", icon: "⬡" },
   { href: "/c", label: "Hızlı mesajlar", desc: "Kayıtlı cevaplar — kopyala / yapıştır", icon: "⚡" },
   {
-    href: "/admin/tanidikalan",
-    label: "Tanıdık Alan",
-    desc: "Sergi kataloğu — görseller ve eser bilgileri",
-    icon: "◇",
-  },
-  {
     href: "/admin/new",
     label: "New Katalog",
     desc: "Kategorilerden seçmeli katalog — /new",
     icon: "▣",
   },
-  { href: "/admin/artworks", label: "Artworks", desc: "Edit all artworks", icon: "🖼️" },
-  { href: "/admin/uploads", label: "Uploads", desc: "Upload photos/videos", icon: "⬆️" },
-  { href: "/admin/categories", label: "Categories", desc: "Manage categories", icon: "📁" },
-  { href: "/admin/quotes", label: "Quotes", desc: "Welcome text + quotes/links", icon: "💬" },
   {
     href: "/admin/access-logs",
     label: "Logs & Analytics",
     desc: "Access, gate logs, analytics ve depolama",
     icon: "📋",
   },
-  { href: "/admin/faq-access", label: "FAQ Access", desc: "FAQ link erişim kayıtları", icon: "📄" },
   { href: "/admin/settings", label: "Settings", desc: "Change passwords", icon: "🔐" },
+  {
+    href: "/admin/archive",
+    label: "Arşiv",
+    desc: "Artworks, Uploads, Categories, Quotes, Tanıdık Alan, FAQ Access",
+    icon: "🗃️",
+  },
 ];
 
 export default function AdminDashboardPage() {
@@ -78,6 +73,9 @@ export default function AdminDashboardPage() {
           <div>
             <h1 className="text-2xl md:text-3xl font-bold mb-2">Admin Dashboard</h1>
             <p className="text-zinc-400">Manage your gallery</p>
+            <p className="mt-2 text-xs font-mono text-zinc-500">
+              {APP_NAME} · v{APP_VERSION}
+            </p>
           </div>
           <button
             onClick={handleLogout}
@@ -94,21 +92,14 @@ export default function AdminDashboardPage() {
               href={item.href}
               className="block p-4 rounded-xl border border-zinc-800 bg-zinc-900/50 hover:bg-zinc-800/50 hover:border-zinc-700 transition"
             >
-              <span className="mr-2" aria-hidden>{item.icon}</span>
+              <span className="mr-2" aria-hidden>
+                {item.icon}
+              </span>
               <span className="font-semibold text-zinc-100">{item.label}</span>
               <p className="text-sm text-zinc-500 mt-1">{item.desc}</p>
             </Link>
           ))}
         </nav>
-
-        <div className="mt-8 p-4 rounded-xl border border-zinc-800 bg-zinc-900/30">
-          <p className="text-sm text-zinc-500">
-            Import/Export for bulk operations can be added later.
-          </p>
-          <p className="mt-3 text-xs text-zinc-600 font-mono">
-            {APP_NAME} · v{APP_VERSION}
-          </p>
-        </div>
       </div>
     </div>
   );
