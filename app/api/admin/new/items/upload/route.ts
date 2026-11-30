@@ -167,16 +167,29 @@ export async function POST(request: NextRequest) {
   }
 
   const createdIds = created.map((i) => i.id);
+  /** Yeni fotolar başa; mevcut kapak (#1) yerinde kalır. */
+  const prependKeepingCover = (existing: string[], incoming: string[]) => {
+    const uniqueIncoming = incoming.filter(
+      (id, i, arr) => arr.indexOf(id) === i && !existing.includes(id)
+    );
+    if (!uniqueIncoming.length) return existing;
+    if (existing.length === 0) return uniqueIncoming;
+    const [cover, ...rest] = existing;
+    return [cover, ...uniqueIncoming, ...rest];
+  };
+
   const next = {
     ...catalog,
-    items: [...catalog.items, ...created],
+    // Yeni item kayıtları listenin başına (picker’da üstte)
+    items: [...created, ...catalog.items],
     categories: catalog.categories.map((c) =>
       c.id === categoryId
         ? {
             ...c,
             enabled: true,
-            selectedArtworkIds: Array.from(
-              new Set([...c.selectedArtworkIds, ...createdIds])
+            selectedArtworkIds: prependKeepingCover(
+              c.selectedArtworkIds,
+              createdIds
             ),
           }
         : c

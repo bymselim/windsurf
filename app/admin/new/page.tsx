@@ -55,6 +55,7 @@ export default function AdminNewCatalogPage() {
   const [openPriceList, setOpenPriceList] = useState(false);
   const [openHero, setOpenHero] = useState(false);
   const [openPageTexts, setOpenPageTexts] = useState(false);
+  const [openCategoryPhotos, setOpenCategoryPhotos] = useState(false);
   const [moveItemId, setMoveItemId] = useState<string | null>(null);
   const UPLOAD_BATCH = 3;
 
@@ -68,21 +69,36 @@ export default function AdminNewCatalogPage() {
     [activeCat]
   );
 
-  /** Bu kategorideki New Katalog öğeleri (artworks’ten bağımsız). */
+  /** Bu kategorideki New Katalog öğeleri — seçili sıra (kapak önce), sonra yeniler. */
   const picker: NewCatalogPickerItem[] = useMemo(() => {
     if (!catalog || !activeCat) return [];
-    return (catalog.items ?? [])
-      .filter((i) => i.categoryId === activeCat.id)
-      .map((i) => ({
-        id: i.id,
-        title: i.title || "Untitled",
-        imageUrl: i.imageUrl,
-        thumbnailUrl: i.thumbnailUrl || "",
-        dimensions: i.dimensions || "",
-        priceTR: "",
-        priceUSD: "",
-        mediaType: i.mediaType,
-      }));
+    const toPicker = (i: (typeof catalog.items)[number]): NewCatalogPickerItem => ({
+      id: i.id,
+      title: i.title || "Untitled",
+      imageUrl: i.imageUrl,
+      thumbnailUrl: i.thumbnailUrl || "",
+      dimensions: i.dimensions || "",
+      priceTR: "",
+      priceUSD: "",
+      mediaType: i.mediaType,
+    });
+    const inCat = (catalog.items ?? []).filter(
+      (i) => i.categoryId === activeCat.id
+    );
+    const byId = new Map(inCat.map((i) => [i.id, i]));
+    const ordered: NewCatalogPickerItem[] = [];
+    const seen = new Set<string>();
+    for (const id of activeCat.selectedArtworkIds) {
+      const item = byId.get(id);
+      if (!item) continue;
+      ordered.push(toPicker(item));
+      seen.add(id);
+    }
+    for (const item of inCat) {
+      if (seen.has(item.id)) continue;
+      ordered.push(toPicker(item));
+    }
+    return ordered;
   }, [catalog, activeCat]);
 
   useEffect(() => {
@@ -124,13 +140,15 @@ export default function AdminNewCatalogPage() {
   const validateImageUrls = useCallback(async () => {
     setValidateLoading(true);
     setValidateResult(null);
-    setMessage("");
+    setMessage("Linkler kontrol ediliyor…");
     try {
       const res = await adminFetch("/api/admin/new/validate-urls");
       const data = (await res.json().catch(() => null)) as {
         error?: string;
         total?: number;
+        itemCount?: number;
         selectedArtworks?: number;
+        heroCount?: number;
         ok?: number;
         dead?: number;
         deadList?: Array<{
@@ -150,13 +168,17 @@ export default function AdminNewCatalogPage() {
           dead: data.dead ?? 0,
           deadList: data.deadList ?? [],
         });
-        setMessage(
-          (data.dead ?? 0) > 0
-            ? `⚠️ ${data.dead} ölü / sorunlu link bulundu`
-            : data.total === 0
-              ? "ℹ️ Kontrol edilecek seçili foto / kapak yok"
-              : `✅ Kontrol tamam — ${data.ok}/${data.total} erişilebilir`
-        );
+        if ((data.dead ?? 0) > 0) {
+          setMessage(`⚠️ ${data.dead} ölü / sorunlu link bulundu`);
+        } else if (data.total === 0) {
+          setMessage(
+            `ℹ️ Kontrol edilecek foto yok (items: ${data.itemCount ?? 0}, kapak: ${data.heroCount ?? 0}). Önce “Artworks’ten içe aktar” veya foto yükle.`
+          );
+        } else {
+          setMessage(
+            `✅ Kontrol tamam — ${data.ok}/${data.total} erişilebilir`
+          );
+        }
       } else {
         setValidateResult({ total: 0, ok: 0, dead: 0, deadList: [] });
         setMessage(
@@ -392,7 +414,7 @@ export default function AdminNewCatalogPage() {
     patchCategory(activeCat.id, { selectedArtworkIds: ids });
   };
 
-  /** Bu kategorideki picker’daki tüm fotoğrafları seç (sıra korunur + yeni olanlar sona eklenir). */
+  /** Bu kategorideki picker’daki tüm fotoğrafları seç (kapak #1 kalır; yeniler hemen ardına). */
   const selectAllInCategory = () => {
     if (!activeCat || picker.length === 0) return;
     const existing = activeCat.selectedArtworkIds.filter((id) =>
@@ -400,8 +422,13 @@ export default function AdminNewCatalogPage() {
     );
     const existingSet = new Set(existing);
     const added = picker.map((p) => p.id).filter((id) => !existingSet.has(id));
+    if (existing.length === 0) {
+      patchCategory(activeCat.id, { selectedArtworkIds: added });
+      return;
+    }
+    const [cover, ...rest] = existing;
     patchCategory(activeCat.id, {
-      selectedArtworkIds: [...existing, ...added],
+      selectedArtworkIds: [cover, ...added, ...rest],
     });
   };
 
@@ -1410,13 +1437,23 @@ export default function AdminNewCatalogPage() {
                   </div>
                 ) : null}
 
-                <div>
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="rounded-xl border border-zinc-800 bg-zinc-950/40 overflow-hidden">
+                  <button
+                    type="button"
+                    className="w-full flex items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-zinc-900/50"
+                    onClick={() => setOpenCategoryPhotos((v) => !v)}
+                  >
                     <h3 className="text-sm font-medium text-zinc-200">
                       Kategorideki fotoğraflar
                       {` (${selectedSet.size}/${picker.length} seçili)`}
                     </h3>
-                    <div className="flex flex-wrap gap-2">
+                    <span className="text-zinc-500 text-sm">
+                      {openCategoryPhotos ? "▲" : "▼"}
+                    </span>
+                  </button>
+                  {openCategoryPhotos ? (
+                    <div className="px-3 pb-3 space-y-2 border-t border-zinc-800 pt-2">
+                  <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
                         className="px-2.5 py-1 text-[11px] rounded border border-amber-500/40 text-amber-300 disabled:opacity-40"
@@ -1436,11 +1473,10 @@ export default function AdminNewCatalogPage() {
                       >
                         Tümünü kaldır
                       </button>
-                    </div>
                   </div>
-                  <p className="mb-2 text-[11px] text-zinc-500">
-                    Tick = yayın. Fotoğrafa tıkla → kategori değiştir (başlık yeni
-                    kategori adı olur). Başlıkları Seçili sıradan da düzenleyebilirsin.
+                  <p className="text-[11px] text-zinc-500">
+                    Tick = yayın. Yeni yüklenenler kapağın hemen ardına eklenir
+                    (kapak #1 kalır). Fotoğrafa tıkla → kategori değiştir.
                   </p>
                   {picker.length === 0 ? (
                     <p className="text-sm text-zinc-500">
@@ -1560,6 +1596,8 @@ export default function AdminNewCatalogPage() {
                       })}
                     </div>
                   )}
+                    </div>
+                  ) : null}
                 </div>
               </>
             )}

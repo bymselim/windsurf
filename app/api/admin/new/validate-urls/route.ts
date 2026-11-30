@@ -10,6 +10,7 @@ export const maxDuration = 60;
 export const runtime = "nodejs";
 
 const ARTWORKS_BASE = process.env.NEXT_PUBLIC_IMAGES_BASE ?? "/artworks";
+const CONCURRENCY = 6;
 
 function isAbsoluteUrl(value: string): boolean {
   return /^https?:\/\//i.test(value);
@@ -19,24 +20,51 @@ function toPublicUrl(filename: string): string {
   return isAbsoluteUrl(filename) ? filename : `${ARTWORKS_BASE}/${filename}`;
 }
 
-async function checkUrlReachable(url: string, timeoutMs = 8000): Promise<boolean> {
+async function checkUrlReachable(url: string, timeoutMs = 10000): Promise<boolean> {
+  if (!url.trim()) return false;
   const controller = new AbortController();
   const t = setTimeout(() => controller.abort(), timeoutMs);
+  const headers = {
+    "User-Agent": "Mozilla/5.0 (compatible; NewCatalogValidate/1.1)",
+    // R2 / CDN bazen HEAD’i reddeder; GET Range daha güvenilir
+    Range: "bytes=0-0",
+  };
   const opts = {
     signal: controller.signal,
     cache: "no-store" as RequestCache,
-    headers: { "User-Agent": "Mozilla/5.0 (compatible; NewCatalogValidate/1.0)" },
+    headers,
+    redirect: "follow" as RequestRedirect,
   };
+
   try {
-    const headRes = await fetch(url, { ...opts, method: "HEAD" });
-    if (headRes.ok) {
+    // Önce GET (Range) — birçok object storage HEAD’e 403/400 verir
+    const getRes = await fetch(url, { ...opts, method: "GET" });
+    if (getRes.ok || getRes.status === 206 || getRes.status === 416) {
       clearTimeout(t);
+      // Body’yi tüketme — abort ile bağlantıyı bırak
+      try {
+        getRes.body?.cancel();
+      } catch {
+        /* ignore */
+      }
       return true;
     }
-    if (headRes.status === 405 || headRes.status === 403 || headRes.status === 400) {
-      const getRes = await fetch(url, { ...opts, method: "GET" });
+    // Range desteklenmiyorsa düz GET dene
+    if (getRes.status === 400 || getRes.status === 405 || getRes.status === 501) {
+      const full = await fetch(url, {
+        signal: controller.signal,
+        cache: "no-store",
+        headers: { "User-Agent": headers["User-Agent"] },
+        method: "GET",
+        redirect: "follow",
+      });
       clearTimeout(t);
-      return getRes.ok;
+      try {
+        full.body?.cancel();
+      } catch {
+        /* ignore */
+      }
+      return full.ok;
     }
     clearTimeout(t);
     return false;
@@ -54,6 +82,35 @@ type DeadItem = {
   field?: "hero" | "image" | "thumbnail";
   category?: string;
 };
+
+type CheckJob = {
+  id: string;
+  titleTR: string;
+  stored: string;
+  field: "hero" | "image" | "thumbnail";
+  category?: string;
+};
+
+async function mapPool<T, R>(
+  items: T[],
+  concurrency: number,
+  fn: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  async function worker() {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i]);
+    }
+  }
+  const workers = Array.from(
+    { length: Math.min(concurrency, Math.max(1, items.length)) },
+    () => worker()
+  );
+  await Promise.all(workers);
+  return results;
+}
 
 export async function GET(request: NextRequest) {
   if (!(await verifyAdminAuth(request))) {
@@ -75,23 +132,15 @@ export async function GET(request: NextRequest) {
       process.env.NEXT_PUBLIC_APP_URL ??
       "http://localhost:3000";
 
-    const checkStoredUrl = async (
-      stored: string
-    ): Promise<{ ok: boolean; publicUrl: string }> => {
+    const resolvePublic = (stored: string): string => {
       const publicUrl = toPublicUrl(stored);
-      if (!stored.trim()) return { ok: false, publicUrl: "" };
-      if (isAbsoluteUrl(stored)) {
-        return { ok: await checkUrlReachable(publicUrl), publicUrl };
-      }
-      const fullUrl = publicUrl.startsWith("http")
-        ? publicUrl
-        : `${baseUrl}${publicUrl.startsWith("/") ? "" : "/"}${publicUrl}`;
-      return { ok: await checkUrlReachable(fullUrl), publicUrl: fullUrl };
+      if (!stored.trim()) return "";
+      if (isAbsoluteUrl(stored) || publicUrl.startsWith("http")) return publicUrl;
+      return `${baseUrl}${publicUrl.startsWith("/") ? "" : "/"}${publicUrl}`;
     };
 
-    const dead: DeadItem[] = [];
-    let okCount = 0;
-    let checked = 0;
+    const jobs: CheckJob[] = [];
+    const deadMissing: DeadItem[] = [];
 
     const heroes = catalog.heroImages?.length
       ? catalog.heroImages
@@ -99,85 +148,100 @@ export async function GET(request: NextRequest) {
         ? [catalog.heroImage]
         : [];
 
-    for (let hi = 0; hi < heroes.length; hi++) {
-      const heroUrl = heroes[hi];
-      checked += 1;
-      const hero = await checkStoredUrl(heroUrl);
-      if (!hero.ok) {
-        dead.push({
-          id: `hero-${hi}`,
-          titleTR: `Katalog kapak #${hi + 1}`,
-          imageUrl: hero.publicUrl || heroUrl,
-          field: "hero",
-          reason: "Kapak fotoğrafı erişilemiyor",
-        });
-      } else {
-        okCount += 1;
-      }
-    }
+    heroes.forEach((heroUrl, hi) => {
+      jobs.push({
+        id: `hero-${hi}`,
+        titleTR: `Katalog kapak #${hi + 1}`,
+        stored: heroUrl,
+        field: "hero",
+      });
+    });
 
     const selectedIds = new Set<string>();
     for (const cat of catalog.categories) {
       for (const id of cat.selectedArtworkIds) selectedIds.add(id);
     }
 
-    for (const id of Array.from(selectedIds)) {
+    // Tüm New Katalog items + seçili olup items’ta olmayanlar
+    const idsToCheck = new Set<string>([
+      ...items.map((i) => i.id),
+      ...Array.from(selectedIds),
+    ]);
+
+    for (const id of Array.from(idsToCheck)) {
       const item = byId.get(id);
       if (!item) {
-        checked += 1;
-        dead.push({
+        deadMissing.push({
           id,
           titleTR: id,
           imageUrl: "",
-          reason: "Seçili ama New Katalog items kaydı yok — Artworks’ten içe aktar",
+          reason:
+            "Seçili ama New Katalog items kaydı yok — Artworks’ten içe aktar",
         });
         continue;
       }
-
-      const title = item.title || item.id;
       const catName = catNameById.get(item.categoryId);
-      checked += 1;
-      const main = await checkStoredUrl(item.imageUrl);
-      if (!main.ok) {
-        dead.push({
+      const title = item.title || item.id;
+      jobs.push({
+        id: item.id,
+        titleTR: title,
+        stored: item.imageUrl,
+        field: "image",
+        category: catName,
+      });
+      const thumb = (item.thumbnailUrl || "").trim();
+      if (thumb && thumb !== item.imageUrl) {
+        jobs.push({
           id: item.id,
           titleTR: title,
-          imageUrl: main.publicUrl,
-          field: "image",
+          stored: thumb,
+          field: "thumbnail",
           category: catName,
-          reason: "Ana görsel URL erişilemiyor",
         });
-      } else {
-        okCount += 1;
-      }
-
-      const thumbStored = (item.thumbnailUrl || "").trim();
-      if (thumbStored && thumbStored !== item.imageUrl) {
-        checked += 1;
-        const thumb = await checkStoredUrl(thumbStored);
-        if (!thumb.ok) {
-          dead.push({
-            id: item.id,
-            titleTR: title,
-            imageUrl: thumb.publicUrl,
-            field: "thumbnail",
-            category: catName,
-            reason: "Thumbnail URL erişilemiyor",
-          });
-        } else {
-          okCount += 1;
-        }
       }
     }
 
+    const jobResults = await mapPool(jobs, CONCURRENCY, async (job) => {
+      const publicUrl = resolvePublic(job.stored);
+      const ok = publicUrl ? await checkUrlReachable(publicUrl) : false;
+      return { job, publicUrl, ok };
+    });
+
+    const dead: DeadItem[] = [...deadMissing];
+    let okCount = 0;
+    for (const r of jobResults) {
+      if (r.ok) {
+        okCount += 1;
+        continue;
+      }
+      dead.push({
+        id: r.job.id,
+        titleTR: r.job.titleTR,
+        imageUrl: r.publicUrl || r.job.stored,
+        field: r.job.field,
+        category: r.job.category,
+        reason:
+          r.job.field === "hero"
+            ? "Kapak fotoğrafı erişilemiyor"
+            : r.job.field === "thumbnail"
+              ? "Thumbnail URL erişilemiyor"
+              : "Ana görsel URL erişilemiyor",
+      });
+    }
+
+    const total = jobs.length + deadMissing.length;
+
     return NextResponse.json({
-      total: checked,
+      total,
+      itemCount: items.length,
       selectedArtworks: selectedIds.size,
+      heroCount: heroes.length,
       ok: okCount,
       dead: dead.length,
       deadList: dead,
     });
   } catch (e) {
+    console.error("[admin/new/validate-urls]", e);
     return NextResponse.json(
       {
         error:
