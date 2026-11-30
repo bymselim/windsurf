@@ -11,7 +11,7 @@ const NAV = [
   { href: "/c", label: "Hızlı mesajlar", desc: "Kayıtlı cevaplar — kopyala / yapıştır", icon: "⚡" },
   {
     href: "/admin/new",
-    label: "New Katalog",
+    label: "Katalog",
     desc: "Kategorilerden seçmeli katalog — /new",
     icon: "▣",
   },

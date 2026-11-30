@@ -435,7 +435,7 @@ export function NewCatalogApp() {
 
         {catalog.categories.length === 0 ? (
           <div className="tk-photo-empty" style={{ margin: "0 24px" }}>
-            Henüz seçili eser yok. Admin → New Katalog’dan kategorilere fotoğraf ekleyin.
+            Henüz seçili eser yok. Admin → Katalog’dan kategorilere fotoğraf ekleyin.
           </div>
         ) : (
           <div className="tk-list">

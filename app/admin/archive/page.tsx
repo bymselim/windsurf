@@ -85,7 +85,7 @@ export default function AdminArchivePage() {
             <p className="text-zinc-400 text-sm">
               Asıl katalog artık{" "}
               <Link href="/admin/new" className="text-amber-400 hover:underline">
-                New Katalog
+                Katalog
               </Link>
               . Bu sayfalar arşivde tutuluyor.
             </p>

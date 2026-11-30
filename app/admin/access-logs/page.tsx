@@ -13,6 +13,7 @@ import {
 } from "@/lib/admin-auth-client";
 import { GateLogsPanel } from "@/components/admin/GateLogsPanel";
 import { AnalyticsPanel } from "@/components/admin/AnalyticsPanel";
+import { LOG_PAGE_SIZE, PaginationBar } from "@/components/admin/PaginationBar";
 
 function normalizePhone(phone: string): string {
   const digits = String(phone ?? "").replace(/\D/g, "");
@@ -68,6 +69,11 @@ function AccessLogsPageInner() {
   const [error, setError] = useState<string | null>(null);
   const [blockedOpen, setBlockedOpen] = useState(false);
   const [expiredOpen, setExpiredOpen] = useState(false);
+  const [accessPage, setAccessPage] = useState(1);
+
+  useEffect(() => {
+    setAccessPage(1);
+  }, [sortBy, logs.length]);
 
   const setTab = (tab: TabId) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -525,6 +531,7 @@ function AccessLogsPageInner() {
             )}
 
             {logs.length > 0 ? (
+              <div>
               <div className="overflow-x-auto rounded-lg border border-zinc-800">
                 <table className="w-full">
                   <thead className="bg-zinc-900">
@@ -570,6 +577,7 @@ function AccessLogsPageInner() {
                         const tb = new Date(b.sessionStart ?? b.timestamp ?? 0).getTime();
                         return tb - ta;
                       })
+                      .slice((accessPage - 1) * LOG_PAGE_SIZE, accessPage * LOG_PAGE_SIZE)
                       .map((log, index) => {
                         const ts = log.sessionStart ?? log.timestamp ?? "";
                         const phone = log.phone ?? log.phoneNumber ?? "—";
@@ -658,6 +666,13 @@ function AccessLogsPageInner() {
                       })}
                   </tbody>
                 </table>
+              </div>
+              <PaginationBar
+                page={accessPage}
+                pageSize={LOG_PAGE_SIZE}
+                total={logs.length}
+                onPageChange={setAccessPage}
+              />
               </div>
             ) : (
               <div className="text-center py-16 border-2 border-dashed border-zinc-800 rounded-xl">

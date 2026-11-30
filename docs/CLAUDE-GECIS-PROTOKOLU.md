@@ -96,7 +96,7 @@ KURALLAR:
 | `/verify-your-art` | Sertifika PIN doğrulama |
 | `/admin`, `/ERP` | Admin dashboard + ERP |
 | `/vadmin` | Sertifika yönetimi (ayrı şifre) |
-| `/selim` | Özel giriş (SelimGate) → `/new` |
+| `/ozel` | Özel giriş (SelimGate) → `/new` (`/selim` buraya yönlenir) |
 | Brand site (home/katalog/ben-kimim…) | **Revert edildi** — tekrar ekleme |
 
 ---

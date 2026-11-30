@@ -16,7 +16,7 @@ export interface AccessGateSettings {
   requirePhoneNumber: boolean;
   /** When true, password is computed from phone (m+month+sum) instead of static. */
   usePhoneBasedPassword: boolean;
-  /** /selim özel giriş şifresi (sabit). */
+  /** /ozel özel giriş şifresi (sabit). */
   selimPassword: string;
   showKVKK: boolean;
   kvkkText: string;

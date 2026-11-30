@@ -19,17 +19,6 @@ type AccessGateSettings = {
   updatedAt: string;
 };
 
-type UiSettings = {
-  categoryPreviewRotateMs: number;
-  categoryPreviewFadeMs: number;
-  galleryIntroTR: string;
-  galleryIntroEN: string;
-  welcomeTR: string;
-  welcomeEN: string;
-  quotesTR: Array<{ text: string; author?: string; linkUrl?: string; linkLabel?: string }>;
-  quotesEN: Array<{ text: string; author?: string; linkUrl?: string; linkLabel?: string }>;
-};
-
 export default function SettingsPage() {
   const router = useRouter();
   const [currentPassword, setCurrentPassword] = useState("");
@@ -50,9 +39,6 @@ export default function SettingsPage() {
   const [showKVKK, setShowKVKK] = useState(true);
   const [kvkkText, setKvkkText] = useState("");
   const [saving, setSaving] = useState(false);
-
-  const [ui, setUi] = useState<UiSettings | null>(null);
-  const [uiMessage, setUiMessage] = useState("");
 
   useEffect(() => {
     const saved =
@@ -94,93 +80,9 @@ export default function SettingsPage() {
           setShowKVKK(Boolean(ag.showKVKK));
           setKvkkText(typeof ag.kvkkText === "string" ? ag.kvkkText : "");
         }
-        if (data?.ui && typeof data.ui === "object") {
-          const uiObj = data.ui as Record<string, unknown>;
-          const rotate = Number(uiObj.categoryPreviewRotateMs);
-          const fade = Number(uiObj.categoryPreviewFadeMs);
-          if (Number.isFinite(rotate) && Number.isFinite(fade)) {
-            setUi({
-              categoryPreviewRotateMs: rotate,
-              categoryPreviewFadeMs: fade,
-              galleryIntroTR: typeof uiObj.galleryIntroTR === "string" ? uiObj.galleryIntroTR : "",
-              galleryIntroEN: typeof uiObj.galleryIntroEN === "string" ? uiObj.galleryIntroEN : "",
-              welcomeTR: typeof uiObj.welcomeTR === "string" ? uiObj.welcomeTR : "",
-              welcomeEN: typeof uiObj.welcomeEN === "string" ? uiObj.welcomeEN : "",
-              quotesTR: Array.isArray(uiObj.quotesTR)
-                ? (uiObj.quotesTR as Array<{ text: string; author?: string; linkUrl?: string; linkLabel?: string }>).filter(
-                    (q) => q && typeof q.text === "string" && q.text.trim().length > 0
-                  )
-                : [],
-              quotesEN: Array.isArray(uiObj.quotesEN)
-                ? (uiObj.quotesEN as Array<{ text: string; author?: string; linkUrl?: string; linkLabel?: string }>).filter(
-                    (q) => q && typeof q.text === "string" && q.text.trim().length > 0
-                  )
-                : [],
-            });
-          }
-        }
       })
       .catch(() => {});
   }, [isAuthenticated]);
-
-  const saveUiSettings = async () => {
-    if (!ui) return;
-    setUiMessage("");
-    setSaving(true);
-    try {
-      const res = await fetch("/api/admin/settings", {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          ...getAdminAuthHeaders(),
-        },
-        credentials: "include",
-        body: JSON.stringify({ ui }),
-      });
-      const data = await res.json();
-      if (res.status === 401) {
-        if (typeof window !== "undefined") {
-          localStorage.removeItem("admin-authenticated");
-          window.location.href = "/admin/access-logs";
-        }
-        return;
-      }
-      if (!res.ok) {
-        setUiMessage(data?.error ? `❌ ${data.error}` : "❌ Failed to save");
-        return;
-      }
-      if (data?.ui && typeof data.ui === "object") {
-        const uiObj = data.ui as Record<string, unknown>;
-        const rotate = Number(uiObj.categoryPreviewRotateMs);
-        const fade = Number(uiObj.categoryPreviewFadeMs);
-        if (Number.isFinite(rotate) && Number.isFinite(fade)) {
-          setUi({
-            categoryPreviewRotateMs: rotate,
-            categoryPreviewFadeMs: fade,
-            galleryIntroTR: typeof uiObj.galleryIntroTR === "string" ? uiObj.galleryIntroTR : "",
-            galleryIntroEN: typeof uiObj.galleryIntroEN === "string" ? uiObj.galleryIntroEN : "",
-            welcomeTR: typeof uiObj.welcomeTR === "string" ? uiObj.welcomeTR : "",
-            welcomeEN: typeof uiObj.welcomeEN === "string" ? uiObj.welcomeEN : "",
-            quotesTR: Array.isArray(uiObj.quotesTR)
-              ? (uiObj.quotesTR as Array<{ text: string; author?: string; linkUrl?: string; linkLabel?: string }>).filter(
-                  (q) => q && typeof q.text === "string" && q.text.trim().length > 0
-                )
-              : [],
-            quotesEN: Array.isArray(uiObj.quotesEN)
-              ? (uiObj.quotesEN as Array<{ text: string; author?: string; linkUrl?: string; linkLabel?: string }>).filter(
-                  (q) => q && typeof q.text === "string" && q.text.trim().length > 0
-                )
-              : [],
-          });
-        }
-      }
-      setUiMessage("✅ UI settings saved.");
-    } catch {
-      setUiMessage("❌ Failed to save");
-    } finally {
-      setSaving(false);
-    }
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -307,7 +209,7 @@ export default function SettingsPage() {
       if (data?.accessGate) setAccessGate(data.accessGate);
       setGateMessage(
         gallery === "selim"
-          ? "✅ /selim giriş şifresi güncellendi."
+          ? "✅ /ozel giriş şifresi güncellendi."
           : gallery === "turkish"
             ? "✅ Turkish gallery password updated."
             : "✅ International gallery password updated."
@@ -416,9 +318,9 @@ export default function SettingsPage() {
           )}
 
           <div className="p-4 bg-zinc-900/50 rounded-lg border border-zinc-800 mb-6">
-            <h3 className="font-bold mb-1 text-zinc-100">🔑 /selim Özel Giriş</h3>
+            <h3 className="font-bold mb-1 text-zinc-100">🔑 /ozel Özel Giriş</h3>
             <p className="text-xs text-zinc-500 mb-3">
-              <code className="text-amber-500/90">/selim</code> adresinde yalnızca şifre ile
+              <code className="text-amber-500/90">/ozel</code> adresinde yalnızca şifre ile
               Türkçe kataloga giriş. Telefon, KVKK veya yetkilendirme gerekmez.
             </p>
             <div className="flex flex-wrap items-center gap-3">
@@ -427,7 +329,7 @@ export default function SettingsPage() {
               </code>
               <input
                 type="text"
-                placeholder="Yeni /selim şifresi"
+                placeholder="Yeni /ozel şifresi"
                 value={newSelimPassword}
                 onChange={(e) => setNewSelimPassword(e.target.value)}
                 className="flex-1 min-w-[140px] p-2 bg-zinc-900 border border-zinc-700 rounded text-zinc-100 placeholder-zinc-500 focus:border-amber-500/50 focus:outline-none text-sm"
@@ -558,125 +460,6 @@ export default function SettingsPage() {
                 Enter Gallery
               </div>
             </div>
-          </div>
-        </section>
-
-        <section className="mb-10">
-          <h2 className="text-lg font-semibold text-zinc-100 mb-1">Gallery UI</h2>
-          <p className="text-sm text-zinc-500 mb-4">Category preview rotation speed</p>
-
-          <div className="space-y-4">
-            <div className="p-4 bg-zinc-900/50 rounded-lg border border-zinc-800">
-              <label className="block text-sm text-zinc-300 mb-2">Category preview rotate (ms)</label>
-              <input
-                type="number"
-                value={ui?.categoryPreviewRotateMs ?? 2000}
-                min={500}
-                max={30000}
-                step={100}
-                onChange={(e) =>
-                  setUi((prev) => ({
-                    categoryPreviewRotateMs: Number(e.target.value || 0),
-                    categoryPreviewFadeMs: prev?.categoryPreviewFadeMs ?? 600,
-                    galleryIntroTR: prev?.galleryIntroTR ?? "",
-                    galleryIntroEN: prev?.galleryIntroEN ?? "",
-                    welcomeTR: prev?.welcomeTR ?? "",
-                    welcomeEN: prev?.welcomeEN ?? "",
-                    quotesTR: prev?.quotesTR ?? [],
-                    quotesEN: prev?.quotesEN ?? [],
-                  }))
-                }
-                className="w-full p-3 bg-zinc-900 border border-zinc-700 rounded text-zinc-100 placeholder-zinc-500 focus:border-amber-500/50 focus:outline-none text-sm"
-              />
-              <p className="mt-2 text-xs text-zinc-500">2000 = 2 seconds</p>
-            </div>
-
-            <div className="p-4 bg-zinc-900/50 rounded-lg border border-zinc-800">
-              <label className="block text-sm text-zinc-300 mb-2">Category preview fade (ms)</label>
-              <input
-                type="number"
-                value={ui?.categoryPreviewFadeMs ?? 600}
-                min={100}
-                max={5000}
-                step={50}
-                onChange={(e) =>
-                  setUi((prev) => ({
-                    categoryPreviewRotateMs: prev?.categoryPreviewRotateMs ?? 2000,
-                    categoryPreviewFadeMs: Number(e.target.value || 0),
-                    galleryIntroTR: prev?.galleryIntroTR ?? "",
-                    galleryIntroEN: prev?.galleryIntroEN ?? "",
-                    welcomeTR: prev?.welcomeTR ?? "",
-                    welcomeEN: prev?.welcomeEN ?? "",
-                    quotesTR: prev?.quotesTR ?? [],
-                    quotesEN: prev?.quotesEN ?? [],
-                  }))
-                }
-                className="w-full p-3 bg-zinc-900 border border-zinc-700 rounded text-zinc-100 placeholder-zinc-500 focus:border-amber-500/50 focus:outline-none text-sm"
-              />
-            </div>
-
-            <div className="p-4 bg-zinc-900/50 rounded-lg border border-zinc-800">
-              <label className="block text-sm text-zinc-300 mb-2">Gallery intro text (TR)</label>
-              <textarea
-                value={ui?.galleryIntroTR ?? ""}
-                onChange={(e) =>
-                  setUi((prev) => ({
-                    categoryPreviewRotateMs: prev?.categoryPreviewRotateMs ?? 2000,
-                    categoryPreviewFadeMs: prev?.categoryPreviewFadeMs ?? 600,
-                    galleryIntroTR: e.target.value,
-                    galleryIntroEN: prev?.galleryIntroEN ?? "",
-                    welcomeTR: prev?.welcomeTR ?? "",
-                    welcomeEN: prev?.welcomeEN ?? "",
-                    quotesTR: prev?.quotesTR ?? [],
-                    quotesEN: prev?.quotesEN ?? [],
-                  }))
-                }
-                rows={5}
-                className="w-full p-3 bg-zinc-900 border border-zinc-700 rounded text-zinc-100 placeholder-zinc-500 focus:border-amber-500/50 focus:outline-none text-sm"
-              />
-            </div>
-
-            <div className="p-4 bg-zinc-900/50 rounded-lg border border-zinc-800">
-              <label className="block text-sm text-zinc-300 mb-2">Gallery intro text (EN)</label>
-              <textarea
-                value={ui?.galleryIntroEN ?? ""}
-                onChange={(e) =>
-                  setUi((prev) => ({
-                    categoryPreviewRotateMs: prev?.categoryPreviewRotateMs ?? 2000,
-                    categoryPreviewFadeMs: prev?.categoryPreviewFadeMs ?? 600,
-                    galleryIntroTR: prev?.galleryIntroTR ?? "",
-                    galleryIntroEN: e.target.value,
-                    welcomeTR: prev?.welcomeTR ?? "",
-                    welcomeEN: prev?.welcomeEN ?? "",
-                    quotesTR: prev?.quotesTR ?? [],
-                    quotesEN: prev?.quotesEN ?? [],
-                  }))
-                }
-                rows={5}
-                className="w-full p-3 bg-zinc-900 border border-zinc-700 rounded text-zinc-100 placeholder-zinc-500 focus:border-amber-500/50 focus:outline-none text-sm"
-              />
-            </div>
-
-            <button
-              type="button"
-              onClick={saveUiSettings}
-              disabled={saving || !ui}
-              className="rounded-lg bg-amber-500 hover:bg-amber-600 text-zinc-950 px-4 py-2 text-sm font-medium transition disabled:opacity-50"
-            >
-              Save UI settings
-            </button>
-
-            {uiMessage && (
-              <div
-                className={`p-3 rounded-lg text-sm ${
-                  uiMessage.includes("✅")
-                    ? "bg-green-500/20 border border-green-500/30 text-green-400"
-                    : "bg-red-500/20 border border-red-500/30 text-red-400"
-                }`}
-              >
-                {uiMessage}
-              </div>
-            )}
           </div>
         </section>
 

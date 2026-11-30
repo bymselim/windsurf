@@ -1,11 +1,5 @@
-import type { Metadata } from "next";
-import { SelimGate } from "@/components/SelimGate";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = {
-  title: "VIP Giriş",
-  robots: { index: false, follow: false },
-};
-
-export default function SelimGatePage() {
-  return <SelimGate />;
+export default function SelimGateRedirectPage() {
+  redirect("/ozel");
 }

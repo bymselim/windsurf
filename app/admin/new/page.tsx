@@ -510,7 +510,7 @@ export default function AdminNewCatalogPage() {
 
       setUploadFiles([]);
       setMessage(
-        `✅ ${createdCount} foto New Katalog’a yüklendi (“${activeCat.name}”) ve kaydedildi.`
+        `✅ ${createdCount} foto Katalog’a yüklendi (“${activeCat.name}”) ve kaydedildi.`
       );
     } catch (e) {
       alertUnlessAdminAuthError(e, "Yükleme başarısız");
@@ -675,7 +675,7 @@ export default function AdminNewCatalogPage() {
       <div className="max-w-6xl mx-auto space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold">New Katalog</h1>
+            <h1 className="text-2xl font-semibold">Katalog</h1>
             <p className="text-zinc-400 text-sm mt-1">
               Herkese açık:{" "}
               <Link href="/new" className="text-amber-400 hover:underline" target="_blank">
@@ -697,7 +697,7 @@ export default function AdminNewCatalogPage() {
               onClick={() => void importFromArtworks()}
               disabled={syncing}
               className="px-3 py-2 rounded-lg border border-zinc-700 text-sm text-zinc-200 disabled:opacity-50"
-              title="Artworks’teki kategorileri ve fotoları bir kez New Katalog’a kopyalar; mevcut isimleri ezmez"
+              title="Artworks’teki kategorileri ve fotoları bir kez Katalog’a kopyalar; mevcut isimleri ezmez"
             >
               {syncing ? "Aktarılıyor…" : "Artworks’ten içe aktar"}
             </button>
@@ -1169,7 +1169,7 @@ export default function AdminNewCatalogPage() {
                       Bu kategoriye foto yükle
                     </h3>
                     <p className="mt-1 text-[11px] text-zinc-500">
-                      Doğrudan New Katalog’a kaydolur (Artworks’e yazılmaz).{" "}
+                      Doğrudan Katalog’a kaydolur (Artworks’e yazılmaz).{" "}
                       <span className="text-amber-300/90">{activeCat.name}</span>{" "}
                       altına eklenir, seçilir ve kaydedilir.
                     </p>

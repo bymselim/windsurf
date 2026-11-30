@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { getAdminAuthHeaders } from "@/lib/admin-auth-client";
+import { LOG_PAGE_SIZE, PaginationBar } from "@/components/admin/PaginationBar";
 
 interface GateLogSummary {
   phone: string;
@@ -28,6 +29,8 @@ export function GateLogsPanel() {
   const [phoneFilter, setPhoneFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [summaryPage, setSummaryPage] = useState(1);
+  const [rawPage, setRawPage] = useState(1);
 
   const loadLogs = useCallback(async () => {
     setLoading(true);
@@ -46,6 +49,8 @@ export function GateLogsPanel() {
       const data = await response.json();
       setSummaries(data.summaries ?? []);
       setRawLogs(data.rawLogs ?? []);
+      setSummaryPage(1);
+      setRawPage(1);
       setError(null);
     } catch {
       setError("Gate logları yüklenemedi.");
@@ -117,6 +122,7 @@ export function GateLogsPanel() {
       )}
 
       {!loading && summaries.length > 0 ? (
+        <div>
         <div className="overflow-x-auto rounded-lg border border-zinc-800">
           <table className="w-full">
             <thead className="bg-zinc-900">
@@ -129,7 +135,9 @@ export function GateLogsPanel() {
               </tr>
             </thead>
             <tbody>
-              {summaries.map((s, idx) => (
+              {summaries
+                .slice((summaryPage - 1) * LOG_PAGE_SIZE, summaryPage * LOG_PAGE_SIZE)
+                .map((s, idx) => (
                 <tr
                   key={`${s.phone}-${s.password}-${idx}`}
                   className="border-b border-zinc-800 hover:bg-zinc-900/50 transition"
@@ -177,6 +185,13 @@ export function GateLogsPanel() {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          page={summaryPage}
+          pageSize={LOG_PAGE_SIZE}
+          total={summaries.length}
+          onPageChange={setSummaryPage}
+        />
+        </div>
       ) : (
         !loading && (
           <div className="text-center py-12 border-2 border-dashed border-zinc-800 rounded-xl">
@@ -191,9 +206,9 @@ export function GateLogsPanel() {
       {!loading && rawLogs.length > 0 && (
         <div>
           <h2 className="text-lg font-semibold mb-3">Son Girişler</h2>
-          <div className="overflow-x-auto rounded-lg border border-zinc-800 max-h-[420px] overflow-y-auto">
+          <div className="overflow-x-auto rounded-lg border border-zinc-800">
             <table className="w-full">
-              <thead className="bg-zinc-900 sticky top-0">
+              <thead className="bg-zinc-900">
                 <tr>
                   <th className="p-3 text-left text-sm font-semibold text-zinc-300 border-b border-zinc-800">Tarih</th>
                   <th className="p-3 text-left text-sm font-semibold text-zinc-300 border-b border-zinc-800">Telefon</th>
@@ -203,7 +218,9 @@ export function GateLogsPanel() {
                 </tr>
               </thead>
               <tbody>
-                {rawLogs.map((log) => (
+                {rawLogs
+                  .slice((rawPage - 1) * LOG_PAGE_SIZE, rawPage * LOG_PAGE_SIZE)
+                  .map((log) => (
                   <tr key={log.id} className="border-b border-zinc-800 hover:bg-zinc-900/50">
                     <td className="p-3 text-sm">
                       <div className="font-medium">
@@ -222,6 +239,12 @@ export function GateLogsPanel() {
               </tbody>
             </table>
           </div>
+          <PaginationBar
+            page={rawPage}
+            pageSize={LOG_PAGE_SIZE}
+            total={rawLogs.length}
+            onPageChange={setRawPage}
+          />
         </div>
       )}
     </div>

@@ -6,7 +6,7 @@ import { getClientIp } from "@/lib/get-client-ip";
 
 export const dynamic = "force-dynamic";
 
-/** /selim — sabit şifreli özel galeri girişi (Türkçe katalog). */
+/** /ozel (eski /selim) — sabit şifreli özel galeri girişi (Türkçe katalog). */
 export async function POST(request: NextRequest) {
   const body = await request.json();
   const password = typeof body?.password === "string" ? body.password : "";
