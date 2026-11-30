@@ -33,6 +33,11 @@ export default function AdminNewCatalogPage() {
   const [message, setMessage] = useState("");
   const [loadError, setLoadError] = useState("");
   const [pricePercent, setPricePercent] = useState("");
+  const [uploadFiles, setUploadFiles] = useState<File[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const UPLOAD_BATCH = 3;
 
   const activeCat = useMemo(
     () => catalog?.categories.find((c) => c.id === activeCatId) || null,
@@ -121,24 +126,43 @@ export default function AdminNewCatalogPage() {
     });
   };
 
+  /** Düzenleme sırasında boş satırları da tut (UI). */
+  const mapVariantsDraft = (variants: NewCatalogPriceVariant[] | undefined) =>
+    (Array.isArray(variants) ? variants : []).map((v) => ({
+      size: String(v.size || ""),
+      sizeEN: typeof v.sizeEN === "string" ? v.sizeEN : "",
+      priceTRY: Number(v.priceTRY) || 0,
+      priceUSD: Number.isFinite(Number(v.priceUSD)) ? Number(v.priceUSD) : 0,
+    }));
+
+  /** Kaydet / % / özet tablo: sadece dolu satırlar. */
   const normalizeVariants = (variants: NewCatalogPriceVariant[] | undefined) =>
-    (Array.isArray(variants) ? variants : [])
+    mapVariantsDraft(variants)
       .map((v) => ({
-        size: String(v.size || "").trim(),
+        size: v.size.trim(),
         sizeEN: String(v.sizeEN || "").trim() || undefined,
         priceTRY: Number(v.priceTRY) || 0,
         priceUSD: Number.isFinite(Number(v.priceUSD)) ? Number(v.priceUSD) : undefined,
       }))
-      .filter((v) => v.size && v.priceTRY > 0);
+      .filter(
+        (v) =>
+          v.size &&
+          (v.priceTRY > 0 || (typeof v.priceUSD === "number" && v.priceUSD > 0))
+      );
 
-  const patchActiveCategoryVariants = (variants: NewCatalogPriceVariant[]) => {
+  const patchActiveCategoryVariants = (
+    variants: NewCatalogPriceVariant[],
+    { prune = false }: { prune?: boolean } = {}
+  ) => {
     if (!activeCat) return;
-    patchCategory(activeCat.id, { priceVariants: normalizeVariants(variants) });
+    patchCategory(activeCat.id, {
+      priceVariants: prune ? normalizeVariants(variants) : mapVariantsDraft(variants),
+    });
   };
 
   const addVariantRow = () => {
     if (!activeCat) return;
-    const next = [...(activeCat.priceVariants ?? [])];
+    const next = mapVariantsDraft(activeCat.priceVariants);
     next.push({ size: "", sizeEN: "", priceTRY: 0, priceUSD: 0 });
     patchActiveCategoryVariants(next);
   };
@@ -148,7 +172,7 @@ export default function AdminNewCatalogPage() {
     patch: Partial<NewCatalogPriceVariant>
   ) => {
     if (!activeCat) return;
-    const next = [...(activeCat.priceVariants ?? [])];
+    const next = mapVariantsDraft(activeCat.priceVariants);
     if (!next[index]) return;
     next[index] = { ...next[index], ...patch };
     patchActiveCategoryVariants(next);
@@ -156,7 +180,7 @@ export default function AdminNewCatalogPage() {
 
   const removeVariantRow = (index: number) => {
     if (!activeCat) return;
-    const next = [...(activeCat.priceVariants ?? [])];
+    const next = mapVariantsDraft(activeCat.priceVariants);
     next.splice(index, 1);
     patchActiveCategoryVariants(next);
   };
@@ -165,7 +189,12 @@ export default function AdminNewCatalogPage() {
     const cat = catalog?.categories.find((c) => c.id === categoryId);
     if (!cat) return;
     const base = normalizeVariants(cat.priceVariants);
-    if (!base.length) return;
+    if (!base.length) {
+      setMessage(
+        "❌ Önce + Varyant ile ölçü/fiyat ekleyin, sonra yüzde uygulayın."
+      );
+      return;
+    }
     const next = base.map((v) => ({
       ...v,
       priceTRY: applyPercentWithRoundingTry(v.priceTRY, percent),
@@ -210,6 +239,122 @@ export default function AdminNewCatalogPage() {
     if (idx >= 0) ids.splice(idx, 1);
     else ids.push(artworkId);
     patchCategory(activeCat.id, { selectedArtworkIds: ids });
+  };
+
+  /** Bu kategorideki picker’daki tüm fotoğrafları seç (sıra korunur + yeni olanlar sona eklenir). */
+  const selectAllInCategory = () => {
+    if (!activeCat || picker.length === 0) return;
+    const existing = activeCat.selectedArtworkIds.filter((id) =>
+      picker.some((p) => p.id === id)
+    );
+    const existingSet = new Set(existing);
+    const added = picker.map((p) => p.id).filter((id) => !existingSet.has(id));
+    patchCategory(activeCat.id, {
+      selectedArtworkIds: [...existing, ...added],
+    });
+  };
+
+  const deselectAllInCategory = () => {
+    if (!activeCat) return;
+    patchCategory(activeCat.id, { selectedArtworkIds: [] });
+  };
+
+  const addUploadFiles = (list: FileList | File[]) => {
+    const incoming = Array.from(list);
+    setUploadFiles((prev) => {
+      const seen = new Set(prev.map((f) => `${f.name}-${f.size}-${f.lastModified}`));
+      const merged = [...prev];
+      for (const f of incoming) {
+        const k = `${f.name}-${f.size}-${f.lastModified}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        merged.push(f);
+      }
+      return merged;
+    });
+  };
+
+  /** Eski Uploads ile aynı API; yüklenen eserleri bu kategoriye seçili + kaydet. */
+  const startCategoryUpload = async () => {
+    if (!catalog || !activeCat) return;
+    if (uploadFiles.length === 0) {
+      setMessage("❌ En az bir dosya seçin");
+      return;
+    }
+    setUploading(true);
+    setUploadProgress(null);
+    setMessage("");
+    const createdIds: string[] = [];
+    const errors: string[] = [];
+    try {
+      for (let i = 0; i < uploadFiles.length; i += UPLOAD_BATCH) {
+        const batch = uploadFiles.slice(i, i + UPLOAD_BATCH);
+        setUploadProgress(`${Math.min(i + batch.length, uploadFiles.length)} / ${uploadFiles.length}`);
+        const form = new FormData();
+        form.set("category", activeCat.name);
+        for (const f of batch) form.append("files", f);
+        const res = await adminFetch("/api/admin/uploads", {
+          method: "POST",
+          body: form,
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          details?: string;
+          createdArtworks?: { id: string }[];
+        };
+        if (!res.ok) {
+          errors.push(
+            typeof json.details === "string"
+              ? `${json.error ?? "Hata"}: ${json.details}`
+              : json.error || "Yükleme hatası"
+          );
+          continue;
+        }
+        for (const a of json.createdArtworks ?? []) {
+          if (a?.id) createdIds.push(a.id);
+        }
+      }
+
+      if (createdIds.length === 0) {
+        setMessage(
+          errors.length
+            ? `❌ Yükleme: ${errors[0]}`
+            : "⚠️ Yeni eser oluşmadı (belki yinelenen dosya)."
+        );
+        return;
+      }
+
+      const mergedIds = Array.from(
+        new Set([...activeCat.selectedArtworkIds, ...createdIds])
+      );
+      const nextCatalog: NewCatalogConfig = {
+        ...catalog,
+        categories: catalog.categories.map((c) =>
+          c.id === activeCat.id
+            ? { ...c, selectedArtworkIds: mergedIds, enabled: true }
+            : c
+        ),
+      };
+      setCatalog(nextCatalog);
+      const saveRes = await adminFetch("/api/admin/new", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(nextCatalog),
+      });
+      const saved = (await saveRes.json()) as NewCatalogConfig;
+      setCatalog(saved);
+      setUploadFiles([]);
+      await loadPicker(activeCat.name);
+      setMessage(
+        `✅ ${createdIds.length} foto yüklendi, “${activeCat.name}” kategorisine eklendi ve kaydedildi.`
+      );
+    } catch (e) {
+      alertUnlessAdminAuthError(e, "Yükleme başarısız");
+      setMessage(e instanceof Error ? `❌ ${e.message}` : "❌ Yükleme başarısız");
+    } finally {
+      setUploading(false);
+      setUploadProgress(null);
+    }
   };
 
   const setAsFirst = (artworkId: string) => {
@@ -277,10 +422,18 @@ export default function AdminNewCatalogPage() {
     setSaving(true);
     setMessage("");
     try {
+      // Boş taslak satırları kayda yazma
+      const pruned: NewCatalogConfig = {
+        ...catalog,
+        categories: catalog.categories.map((c) => ({
+          ...c,
+          priceVariants: normalizeVariants(c.priceVariants),
+        })),
+      };
       const res = await adminFetch("/api/admin/new", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(catalog),
+        body: JSON.stringify(pruned),
       });
       const data = (await res.json()) as NewCatalogConfig;
       setCatalog(data);
@@ -410,7 +563,7 @@ export default function AdminNewCatalogPage() {
                       <tr key={`${cat.id}-empty`} className="border-t border-zinc-800">
                         <td className="px-3 py-2">{cat.name}</td>
                         <td className="px-3 py-2 text-zinc-500" colSpan={3}>
-                          Kategori varyantı yok (artworks fiyatları kullanılır)
+                          Fiyat yok — aşağıdan / soldan sıfırdan ekle
                         </td>
                       </tr>
                     );
@@ -505,6 +658,7 @@ export default function AdminNewCatalogPage() {
                     className="w-full text-left text-sm font-medium"
                     onClick={() => setActiveCatId(cat.id)}
                   >
+                    {cat.name === "Uncategorized" ? "📁 " : ""}
                     {cat.name}
                     <span className="block text-[11px] text-zinc-500 mt-0.5">
                       {cat.selectedArtworkIds.length} seçili
@@ -570,6 +724,94 @@ export default function AdminNewCatalogPage() {
                   />
                 </label>
 
+                <div className="rounded-xl border border-amber-500/20 bg-zinc-950/50 p-3 space-y-3">
+                  <div>
+                    <h3 className="text-sm font-medium text-zinc-200">
+                      Bu kategoriye foto yükle
+                    </h3>
+                    <p className="mt-1 text-[11px] text-zinc-500">
+                      Eski Uploads ile aynı sistem. Dosyalar{" "}
+                      <span className="text-amber-300/90">{activeCat.name}</span>{" "}
+                      kategorisine kaydolur, otomatik seçilir ve kaydedilir
+                      (Yayında göster açılır). Uncategorized için sol listeden
+                      Uncategorized seç.
+                    </p>
+                  </div>
+                  <div
+                    onDragEnter={(e) => {
+                      e.preventDefault();
+                      setIsDragging(true);
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDragging(true);
+                    }}
+                    onDragLeave={(e) => {
+                      e.preventDefault();
+                      setIsDragging(false);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setIsDragging(false);
+                      if (e.dataTransfer?.files?.length) {
+                        addUploadFiles(e.dataTransfer.files);
+                      }
+                    }}
+                    className={`rounded-xl border border-dashed p-4 transition ${
+                      isDragging
+                        ? "border-amber-500/70 bg-amber-500/10"
+                        : "border-zinc-700 bg-zinc-900/30"
+                    }`}
+                  >
+                    <p className="text-sm text-zinc-300 mb-3">
+                      Sürükle-bırak veya dosya seç (çoklu)
+                    </p>
+                    <input
+                      type="file"
+                      multiple
+                      accept="image/*,video/*"
+                      onChange={(e) => {
+                        if (e.target.files) addUploadFiles(e.target.files);
+                        e.target.value = "";
+                      }}
+                      className="block w-full text-sm text-zinc-300 file:mr-4 file:rounded-lg file:border-0 file:bg-zinc-800 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-zinc-100"
+                    />
+                    {uploadFiles.length > 0 ? (
+                      <p className="mt-2 text-xs text-zinc-400">
+                        Seçili: {uploadFiles.length} dosya ·{" "}
+                        {Math.round(
+                          uploadFiles.reduce((s, f) => s + f.size, 0) / 1024 / 1024
+                        )}{" "}
+                        MB
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={uploading || uploadFiles.length === 0}
+                      onClick={() => void startCategoryUpload()}
+                      className="px-4 py-2 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-200 text-sm disabled:opacity-50"
+                    >
+                      {uploading
+                        ? uploadProgress
+                          ? `Yükleniyor ${uploadProgress}`
+                          : "Yükleniyor…"
+                        : "Yükle ve kategoriye ekle"}
+                    </button>
+                    {uploadFiles.length > 0 ? (
+                      <button
+                        type="button"
+                        disabled={uploading}
+                        onClick={() => setUploadFiles([])}
+                        className="px-3 py-2 rounded-lg border border-zinc-700 text-xs text-zinc-300"
+                      >
+                        Seçimi temizle
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+
                 <div className="rounded-xl border border-zinc-800 bg-zinc-950/50 p-3 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-sm font-medium text-zinc-200">
@@ -589,13 +831,16 @@ export default function AdminNewCatalogPage() {
                         onClick={() => {
                           const p = Number(String(pricePercent).replace(",", "."));
                           if (!Number.isFinite(p)) {
-                            setMessage("❌ Yüzde değeri geçersiz");
+                            setMessage("❌ Üstteki yüzde alanına değer girin (örn. 10 veya -5)");
                             return;
                           }
+                          const before = normalizeVariants(activeCat.priceVariants).length;
                           applyPercentToCategory(activeCat.id, p);
-                          setMessage(
-                            `✅ ${activeCat.name} kategorisindeki /new fiyatlarına %${p} uygulandı.`
-                          );
+                          if (before > 0) {
+                            setMessage(
+                              `✅ ${activeCat.name} kategorisindeki /new fiyatlarına %${p} uygulandı (Kaydet’i unutma).`
+                            );
+                          }
                         }}
                       >
                         Kategoriye % uygula
@@ -605,7 +850,8 @@ export default function AdminNewCatalogPage() {
 
                   {(activeCat.priceVariants ?? []).length === 0 ? (
                     <p className="text-xs text-zinc-500">
-                      Varyant yoksa bu kategoride fiyat satırı gösterilmez.
+                      Bu kategori için henüz fiyat yok. Eski katalogdan otomatik
+                      gelmez — + Varyant ile sıfırdan ekle, sonra Kaydet.
                     </p>
                   ) : (
                     <div className="space-y-2">
@@ -742,10 +988,40 @@ export default function AdminNewCatalogPage() {
                 ) : null}
 
                 <div>
-                  <h3 className="text-sm font-medium text-zinc-200 mb-2">
-                    Kategorideki galeri fotoğrafları
-                    {loadingPicker ? " — yükleniyor…" : ` (${picker.length})`}
-                  </h3>
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-medium text-zinc-200">
+                      Kategorideki galeri fotoğrafları
+                      {loadingPicker
+                        ? " — yükleniyor…"
+                        : ` (${selectedSet.size}/${picker.length} seçili)`}
+                    </h3>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className="px-2.5 py-1 text-[11px] rounded border border-amber-500/40 text-amber-300 disabled:opacity-40"
+                        disabled={loadingPicker || picker.length === 0}
+                        onClick={selectAllInCategory}
+                      >
+                        Tümünü seç
+                      </button>
+                      <button
+                        type="button"
+                        className="px-2.5 py-1 text-[11px] rounded border border-zinc-700 text-zinc-300 disabled:opacity-40"
+                        disabled={
+                          loadingPicker ||
+                          !activeCat ||
+                          activeCat.selectedArtworkIds.length === 0
+                        }
+                        onClick={deselectAllInCategory}
+                      >
+                        Tümünü kaldır
+                      </button>
+                    </div>
+                  </div>
+                  <p className="mb-2 text-[11px] text-zinc-500">
+                    Tümünü seç → Kaydet → kategori “Yayında göster” açıksa /new’de
+                    yayınlanır.
+                  </p>
                   {picker.length === 0 && !loadingPicker ? (
                     <p className="text-sm text-zinc-500">
                       Bu kategoride galeri eseri yok.

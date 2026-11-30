@@ -1,18 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createHash, randomUUID } from "crypto";
 import sharp from "sharp";
+import { verifyAdminAuth } from "@/lib/admin-auth-server";
 import { uploadPublicMedia } from "@/lib/object-storage";
 import { readArtworksFromFile, writeArtworksToFile } from "@/lib/artworks-io";
 import { readCategoriesFromFile, writeCategoriesToFile } from "@/lib/categories-io";
 import { dimensionsCMToIN } from "@/lib/dimensions";
 
-const COOKIE_NAME = "admin_session";
-
 export const dynamic = "force-dynamic";
-
-function requireAdmin(request: NextRequest): boolean {
-  return request.cookies.get(COOKIE_NAME)?.value === "1";
-}
 
 function safePathSegment(value: string): string {
   return value
@@ -25,7 +20,7 @@ function safePathSegment(value: string): string {
 }
 
 export async function POST(request: NextRequest) {
-  if (!requireAdmin(request)) {
+  if (!(await verifyAdminAuth(request))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

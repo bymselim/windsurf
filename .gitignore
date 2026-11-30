@@ -18,6 +18,11 @@ dist
 .env.production.local
 .env*.local
 
+# Local secret backups (NEVER commit / push)
+.secrets/
+**/SECRETS*.local.md
+**/PRIVATE-SECRETS*
+
 # Debug
 npm-debug.log*
 yarn-debug.log*

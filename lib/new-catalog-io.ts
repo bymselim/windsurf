@@ -1,10 +1,14 @@
 import { promises as fs } from "fs";
 import path from "path";
 import { kvGetJson, kvSetJson, isKvAvailable } from "./kv-adapter";
-import { readCategoriesFromFile } from "./categories-io";
+import {
+  readCategoriesFromFile,
+  writeCategoriesToFile,
+} from "./categories-io";
 import { readArtworksFromFile, type ArtworkJson } from "./artworks-io";
 import {
   slugifyCategoryName,
+  UNCATEGORIZED_CATEGORY_NAME,
   type NewCatalogPriceVariant,
   type NewCatalogCategory,
   type NewCatalogConfig,
@@ -69,7 +73,12 @@ function normalizeCategory(raw: unknown, index: number): NewCatalogCategory | nu
             ? Number(v.priceUSD)
             : undefined,
         }))
-        .filter((v) => v.size && Number.isFinite(v.priceTRY) && v.priceTRY > 0)
+        .filter(
+          (v) =>
+            v.size &&
+            (v.priceTRY > 0 ||
+              (typeof v.priceUSD === "number" && v.priceUSD > 0))
+        )
     : [];
   return {
     id: asString(c.id).trim() || slugifyCategoryName(name),
@@ -80,6 +89,7 @@ function normalizeCategory(raw: unknown, index: number): NewCatalogCategory | nu
         ? c.sortOrder
         : index + 1,
     intro: asString(c.intro).trim(),
+    // Sadece bu katalogda elle girilenler; galeri/artworks fiyatı kopyalanmaz.
     priceVariants: variants.length ? variants : undefined,
     selectedArtworkIds: Array.from(new Set(ids)),
   };
@@ -159,15 +169,39 @@ async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   }
 }
 
+/** Galeri kategorilerinde Uncategorized yoksa oluşturur. */
+export async function ensureUncategorizedCategory(): Promise<void> {
+  const cats = await readCategoriesFromFile();
+  const exists = cats.some(
+    (c) => c.name.trim().toLowerCase() === UNCATEGORIZED_CATEGORY_NAME.toLowerCase()
+  );
+  if (exists) return;
+  cats.push({
+    name: UNCATEGORIZED_CATEGORY_NAME,
+    color: "#71717a",
+    icon: "📁",
+    order: 9999,
+  });
+  await writeCategoriesToFile(cats);
+}
+
 /** Galeri kategorilerinden /new kategorilerini üretir (seçimler korunur). */
 export async function syncNewCatalogCategories(
   existing?: NewCatalogConfig | null
 ): Promise<NewCatalogConfig> {
+  await ensureUncategorizedCategory();
   const galleryCats = await readCategoriesFromFile();
   const visible = galleryCats
     .filter((c) => !c.hidden)
     .slice()
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name, "tr"));
+    .sort((a, b) => {
+      const aUnc =
+        a.name.trim().toLowerCase() === UNCATEGORIZED_CATEGORY_NAME.toLowerCase();
+      const bUnc =
+        b.name.trim().toLowerCase() === UNCATEGORIZED_CATEGORY_NAME.toLowerCase();
+      if (aUnc !== bUnc) return aUnc ? 1 : -1; // Uncategorized sonda
+      return (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name, "tr");
+    });
 
   const prevByName = new Map(
     (existing?.categories ?? []).map((c) => [c.name.toLowerCase(), c])
@@ -181,6 +215,7 @@ export async function syncNewCatalogCategories(
       enabled: prev?.enabled ?? true,
       sortOrder: prev?.sortOrder ?? index + 1,
       intro: prev?.intro ?? "",
+      priceVariants: prev?.priceVariants,
       selectedArtworkIds: prev?.selectedArtworkIds ?? [],
     };
   });
@@ -250,11 +285,9 @@ function artworkToWork(
   const title =
     (art.titleTR || art.titleEN || art.category || "Untitled").trim() || "Untitled";
 
-  // /new fiyatları tamamen bu ekrandan (kategori varyantları) yönetilir.
-  const sourceVariants = categoryPriceVariants;
-
-  const normalizedVariants = Array.isArray(sourceVariants)
-    ? sourceVariants
+  // Fiyatlar SADECE /admin/new kategori priceVariants — eski artworks fiyatı ASLA kullanılmaz.
+  const normalizedVariants = Array.isArray(categoryPriceVariants)
+    ? categoryPriceVariants
         .map((v) => ({
           size: String(v.size || "").trim(),
           sizeEN: typeof v.sizeEN === "string" ? v.sizeEN : undefined,
@@ -263,14 +296,20 @@ function artworkToWork(
             ? Number(v.priceUSD)
             : undefined,
         }))
-        .filter((v) => v.size && v.priceTRY > 0)
+        .filter(
+          (v) =>
+            v.size &&
+            (v.priceTRY > 0 ||
+              (typeof v.priceUSD === "number" && v.priceUSD > 0))
+        )
     : [];
 
   const firstVariant = normalizedVariants[0];
-  const priceTRYValue = firstVariant?.priceTRY ?? art.priceTRY;
+  const priceTRYValue = firstVariant?.priceTRY ?? 0;
   const priceUSDValue =
-    firstVariant?.priceUSD ??
-    (Number.isFinite(art.priceUSD) && art.priceUSD > 0 ? art.priceUSD : 0);
+    typeof firstVariant?.priceUSD === "number" && firstVariant.priceUSD > 0
+      ? firstVariant.priceUSD
+      : 0;
 
   return {
     id: art.id,
@@ -282,13 +321,11 @@ function artworkToWork(
     material: "",
     dimensions: (art.dimensionsCM || "").trim(),
     priceTR:
-      viewerGallery === "international" && priceUSDValue > 0
+      viewerGallery === "international"
         ? ""
         : formatTRY(priceTRYValue),
     priceUSD:
-      viewerGallery === "turkish" && priceTRYValue > 0
-        ? ""
-        : formatUSD(priceUSDValue),
+      viewerGallery === "turkish" ? "" : formatUSD(priceUSDValue),
     priceVariants: normalizedVariants.length ? normalizedVariants : undefined,
     imageUrl,
     thumbnailUrl,
@@ -372,8 +409,9 @@ export async function listArtworksForPicker(
         imageUrl,
         thumbnailUrl,
         dimensions: a.dimensionsCM || "",
-        priceTR: formatTRY(a.priceTRY),
-        priceUSD: formatUSD(a.priceUSD),
+        // Admin picker’da eski katalog fiyatı gösterme — /new fiyatı ayrı yönetilir.
+        priceTR: "",
+        priceUSD: "",
         mediaType: (VIDEO_EXT.test(a.filename) ? "video" : "image") as
           | "image"
           | "video",

@@ -1,5 +1,9 @@
 /** /new seçmeli katalog — galeri eserlerinden tick ile derlenir. */
 
+/** Galeri + /new ortak: kategorisiz yüklemeler. */
+export const UNCATEGORIZED_CATEGORY_NAME = "Uncategorized";
+
+
 export type NewCatalogCategory = {
   id: string;
   /** Galeri kategori adı (Stone, Cosmo, …) */

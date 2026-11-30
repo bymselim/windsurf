@@ -266,7 +266,10 @@ export default function AdminUploadsPage() {
                 <option value="" disabled>
                   Select category
                 </option>
-                {categories.map((c) => (
+                <option value="Uncategorized">📁 Uncategorized</option>
+                {categories
+                  .filter((c) => c.name !== "Uncategorized")
+                  .map((c) => (
                   <option key={c.name} value={c.name}>
                     {c.icon ? `${c.icon} ` : ""}
                     {c.name}

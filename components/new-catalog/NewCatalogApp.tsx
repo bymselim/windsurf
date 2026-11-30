@@ -304,8 +304,12 @@ function CategorySwipeRail({
           {Array.isArray(current.priceVariants) && current.priceVariants.length > 0 ? (
             <div className="tk-price-list">
               {current.priceVariants.map((v, i) => {
-                const size = v.sizeEN || v.size;
-                const tr = Number(v.priceTRY) > 0 ? `${Math.round(v.priceTRY).toLocaleString("tr-TR")} ₺` : "";
+                const size =
+                  currencyMode === "usd" && v.sizeEN ? v.sizeEN : v.size;
+                const tr =
+                  Number(v.priceTRY) > 0
+                    ? `${Math.round(v.priceTRY).toLocaleString("tr-TR")} ₺`
+                    : "";
                 const usd =
                   Number.isFinite(Number(v.priceUSD)) && Number(v.priceUSD) > 0
                     ? `$${Math.round(Number(v.priceUSD)).toLocaleString("en-US")}`
@@ -316,6 +320,7 @@ function CategorySwipeRail({
                     : currencyMode === "usd"
                       ? usd
                       : [tr, usd].filter(Boolean).join(" / ");
+                if (!line) return null;
                 return (
                   <div key={`${size}-${i}`} className="tk-price-row">
                     <span>{size}</span>
@@ -323,14 +328,6 @@ function CategorySwipeRail({
                   </div>
                 );
               })}
-            </div>
-          ) : (current.priceTR || current.priceUSD) ? (
-            <div className="tk-price">
-              {currencyMode === "try"
-                ? current.priceTR
-                : currencyMode === "usd"
-                  ? current.priceUSD
-                  : [current.priceTR, current.priceUSD].filter(Boolean).join("  /  ")}
             </div>
           ) : null}
           {priceNote.trim() ? <p className="tk-price-note">{priceNote.trim()}</p> : null}
