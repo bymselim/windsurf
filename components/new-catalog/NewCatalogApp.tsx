@@ -371,7 +371,9 @@ export function NewCatalogApp() {
 
   const siteHref = catalog.website?.trim() || SITE_URL;
   const heroSrc =
-    firstStillUrl(catalog.categories.map((c) => c.coverUrl).filter(Boolean)) || "";
+    (catalog.heroImage || "").trim() ||
+    firstStillUrl(catalog.categories.map((c) => c.coverUrl).filter(Boolean)) ||
+    "";
   const currencyMode =
     catalog.viewerGallery === "international"
       ? "usd"

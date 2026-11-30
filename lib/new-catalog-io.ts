@@ -115,6 +115,7 @@ export function normalizeNewCatalog(raw: unknown): NewCatalogConfig | null {
       c.priceNote,
       "Farklı ölçüler ve renkler için talep edebilirsiniz. İstenilen her ölçü ve renk için talep oluşturabilirsiniz."
     ).trim(),
+    heroImage: asString(c.heroImage).trim(),
     artistName: asString(c.artistName, "Melike Sevinç").trim(),
     artistRole: asString(c.artistRole, "Artist / Sculptor").trim(),
     website: asString(c.website, "https://www.melikesevinc.com").trim(),
@@ -137,6 +138,7 @@ function defaultConfig(categories: NewCatalogCategory[]): NewCatalogConfig {
       "A curated selection from the studio collection. Browse by series and explore individual works.",
     priceNote:
       "Farklı ölçüler ve renkler için talep edebilirsiniz. İstenilen her ölçü ve renk için talep oluşturabilirsiniz.",
+    heroImage: "",
     artistName: "Melike Sevinç",
     artistRole: "Artist / Sculptor",
     website: "https://www.melikesevinc.com",
@@ -379,6 +381,7 @@ export async function buildNewCatalogPublic(
     tagline: config.tagline,
     intro: config.intro,
     priceNote: config.priceNote,
+    heroImage: config.heroImage,
     artistName: config.artistName,
     artistRole: config.artistRole,
     website: config.website,

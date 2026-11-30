@@ -35,6 +35,8 @@ export type NewCatalogConfig = {
   intro: string;
   /** /new fiyat alanı açıklaması */
   priceNote: string;
+  /** Katalog kapak / hero fotoğrafı (ayrı yükleme). */
+  heroImage: string;
   artistName: string;
   artistRole: string;
   website: string;
@@ -80,6 +82,7 @@ export type NewCatalogPublic = {
   tagline: string;
   intro: string;
   priceNote: string;
+  heroImage: string;
   artistName: string;
   artistRole: string;
   website: string;

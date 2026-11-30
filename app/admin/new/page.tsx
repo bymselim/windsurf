@@ -37,6 +37,22 @@ export default function AdminNewCatalogPage() {
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [heroUploading, setHeroUploading] = useState(false);
+  const [validateLoading, setValidateLoading] = useState(false);
+  const [validateResult, setValidateResult] = useState<{
+    total: number;
+    selectedArtworks?: number;
+    ok: number;
+    dead: number;
+    deadList: Array<{
+      id: string;
+      titleTR: string;
+      imageUrl: string;
+      reason?: string;
+      field?: string;
+      category?: string;
+    }>;
+  } | null>(null);
   const UPLOAD_BATCH = 3;
 
   const activeCat = useMemo(
@@ -74,6 +90,32 @@ export default function AdminNewCatalogPage() {
     } catch (e) {
       alertUnlessAdminAuthError(e, "Katalog yüklenemedi");
       setLoadError(e instanceof Error ? e.message : "Katalog yüklenemedi");
+    }
+  }, []);
+
+  const validateImageUrls = useCallback(async () => {
+    setValidateLoading(true);
+    setValidateResult(null);
+    setMessage("");
+    try {
+      const res = await adminFetch("/api/admin/new/validate-urls");
+      const data = await res.json().catch(() => null);
+      if (res.ok && data) {
+        setValidateResult(data);
+        setMessage(
+          data.dead > 0
+            ? `⚠️ ${data.dead} ölü / sorunlu link bulundu`
+            : `✅ Kontrol tamam — ${data.ok}/${data.total} erişilebilir`
+        );
+      } else {
+        setValidateResult({ total: 0, ok: 0, dead: 0, deadList: [] });
+        setMessage("❌ Link kontrolü başarısız");
+      }
+    } catch (e) {
+      alertUnlessAdminAuthError(e, "Link kontrolü başarısız");
+      setValidateResult({ total: 0, ok: 0, dead: 0, deadList: [] });
+    } finally {
+      setValidateLoading(false);
     }
   }, []);
 
@@ -514,6 +556,14 @@ export default function AdminNewCatalogPage() {
             </button>
             <button
               type="button"
+              onClick={() => void validateImageUrls()}
+              disabled={validateLoading}
+              className="px-3 py-2 rounded-lg border border-zinc-700 text-sm text-zinc-200 disabled:opacity-50"
+            >
+              {validateLoading ? "Kontrol…" : "Ölü link / foto kontrol"}
+            </button>
+            <button
+              type="button"
               onClick={() => void save()}
               disabled={saving}
               className="px-4 py-2 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300 text-sm disabled:opacity-50"
@@ -524,6 +574,49 @@ export default function AdminNewCatalogPage() {
         </div>
 
         {message ? <p className="text-sm text-zinc-300">{message}</p> : null}
+
+        {validateResult ? (
+          <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-2 text-sm">
+            <p className="text-zinc-300">
+              Toplam kontrol:{" "}
+              <span className="font-semibold text-zinc-100">{validateResult.total}</span>
+              {typeof validateResult.selectedArtworks === "number" ? (
+                <>
+                  {" "}
+                  · Seçili eser:{" "}
+                  <span className="font-semibold text-zinc-100">
+                    {validateResult.selectedArtworks}
+                  </span>
+                </>
+              ) : null}{" "}
+              · Erişilebilir:{" "}
+              <span className="font-semibold text-green-500">{validateResult.ok}</span> · Ölü:{" "}
+              <span className="font-semibold text-red-500">{validateResult.dead}</span>
+            </p>
+            {validateResult.deadList.length > 0 ? (
+              <ul className="max-h-56 overflow-auto space-y-2 text-xs">
+                {validateResult.deadList.map((d, i) => (
+                  <li
+                    key={`${d.id}-${d.field || "x"}-${i}`}
+                    className="rounded border border-red-500/30 bg-red-500/5 p-2"
+                  >
+                    <div className="text-red-200 font-medium">
+                      {d.titleTR}
+                      {d.category ? ` · ${d.category}` : ""}
+                      {d.field ? ` · ${d.field}` : ""}
+                    </div>
+                    {d.reason ? (
+                      <div className="text-zinc-400 mt-0.5">{d.reason}</div>
+                    ) : null}
+                    {d.imageUrl ? (
+                      <div className="text-zinc-500 break-all mt-0.5">{d.imageUrl}</div>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
 
         <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -585,6 +678,79 @@ export default function AdminNewCatalogPage() {
                 })}
               </tbody>
             </table>
+          </div>
+        </section>
+
+        <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-3">
+          <h2 className="font-medium">Katalog kapak fotoğrafı</h2>
+          <p className="text-xs text-zinc-500">
+            /new giriş ekranındaki büyük kapak. Boşsa geçici olarak ilk
+            kategorinin ilk fotoğrafı kullanılır.
+          </p>
+          {catalog.heroImage ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={displayMediaSrc(catalog.heroImage, 1200)}
+              alt="Kapak"
+              className="w-full max-h-56 object-cover rounded-lg bg-zinc-950 border border-zinc-800"
+            />
+          ) : (
+            <div className="h-28 rounded-lg border border-dashed border-zinc-700 grid place-items-center text-xs text-zinc-500">
+              Kapak yok
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2 items-center">
+            <label className="cursor-pointer px-3 py-2 rounded-lg border border-zinc-700 text-sm hover:bg-zinc-800">
+              {heroUploading ? "Yükleniyor…" : "Kapak yükle"}
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                disabled={heroUploading}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!f) return;
+                  void (async () => {
+                    setHeroUploading(true);
+                    setMessage("");
+                    try {
+                      const form = new FormData();
+                      form.set("file", f);
+                      const res = await adminFetch("/api/admin/new/upload", {
+                        method: "POST",
+                        body: form,
+                      });
+                      const data = (await res.json()) as {
+                        catalog?: NewCatalogConfig;
+                        error?: string;
+                      };
+                      if (!res.ok) throw new Error(data.error || "Yükleme başarısız");
+                      if (data.catalog) setCatalog(data.catalog);
+                      setMessage("✅ Kapak fotoğrafı kaydedildi");
+                    } catch (err) {
+                      alertUnlessAdminAuthError(err, "Kapak yüklenemedi");
+                      setMessage(
+                        err instanceof Error
+                          ? `❌ ${err.message}`
+                          : "❌ Kapak yüklenemedi"
+                      );
+                    } finally {
+                      setHeroUploading(false);
+                    }
+                  })();
+                }}
+              />
+            </label>
+            {catalog.heroImage ? (
+              <button
+                type="button"
+                className="px-3 py-2 rounded-lg border border-red-500/40 text-red-300 text-sm"
+                onClick={() => updateMeta("heroImage", "")}
+              >
+                Kapağı kaldır
+              </button>
+            ) : null}
           </div>
         </section>
 
@@ -701,16 +867,26 @@ export default function AdminNewCatalogPage() {
                       fotoğraf.
                     </p>
                   </div>
-                  <label className="flex items-center gap-2 text-sm text-zinc-300">
-                    <input
-                      type="checkbox"
-                      checked={activeCat.enabled}
-                      onChange={(e) =>
-                        patchCategory(activeCat.id, { enabled: e.target.checked })
-                      }
-                    />
-                    Yayında göster
-                  </label>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="flex items-center gap-2 text-sm text-zinc-300">
+                      <input
+                        type="checkbox"
+                        checked={activeCat.enabled}
+                        onChange={(e) =>
+                          patchCategory(activeCat.id, { enabled: e.target.checked })
+                        }
+                      />
+                      Yayında göster
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => void save()}
+                      disabled={saving}
+                      className="px-4 py-2 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300 text-sm disabled:opacity-50"
+                    >
+                      {saving ? "Kaydediliyor…" : "Tümünü kaydet"}
+                    </button>
+                  </div>
                 </div>
 
                 <label className="block">
