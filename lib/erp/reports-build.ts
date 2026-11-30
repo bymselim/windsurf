@@ -1,15 +1,18 @@
-import type { ErpExpense, ErpOrder } from "./types";
+import type { ErpExpense, ErpOrder, ErpSalaryAllocation } from "./types";
 import {
   computeAlacak,
+  computeLeadTimeStats,
   computeTahsilat,
   computeTahsilatForMonth,
   computeToplamCiro,
+  fmtLeadDays,
   orderTahsilatEvents,
   dateMonthKey,
   fmtM,
   fmtPct,
   isInMonth,
   monthStr,
+  sumSalaryBuckets,
   toInputDateValue,
 } from "./utils";
 
@@ -22,7 +25,11 @@ export interface ErpReportSnapshot {
   revenue: ReportRow[];
   ads: ReportRow[];
   cost: ReportRow[];
+  /** @deprecated toplam — salaryProduction / salaryManagement kullan */
   salary: ReportRow[];
+  salaryProduction: ReportRow[];
+  salaryManagement: ReportRow[];
+  salaryUnassigned: ReportRow[];
   cargo: ReportRow[];
   summary: {
     topToplam: number;
@@ -33,6 +40,21 @@ export interface ErpReportSnapshot {
     tahRate: number;
     allAlacak: number;
   };
+}
+
+function salaryRows(
+  labelPrefix: string,
+  amount: number,
+  topToplam: number,
+  topAdet: number,
+  sipAdet: number
+): ReportRow[] {
+  return [
+    [`Toplam ${labelPrefix} gideri`, fmtM(amount)],
+    [`${labelPrefix} ciroda yüzdesi`, pct(amount, topToplam)],
+    [`${labelPrefix} birim maliyeti`, avg(amount, topAdet)],
+    [`${labelPrefix} sipariş maliyeti`, avg(amount, sipAdet)],
+  ];
 }
 
 function filterByMonth<T extends { tarih?: string }>(list: T[], ym: string): T[] {
@@ -55,7 +77,8 @@ function avg(a: number, b: number): string {
 export function buildErpReportSnapshot(
   orders: ErpOrder[],
   expenses: ErpExpense[],
-  ym: string
+  ym: string,
+  salaryAllocation?: ErpSalaryAllocation | null
 ): ErpReportSnapshot {
   const ord = filterByMonth(orders, ym);
   const exp = filterByMonth(expenses, ym);
@@ -71,9 +94,8 @@ export function buildErpReportSnapshot(
   const reklam = exp
     .filter((e) => e.kat?.includes("Reklam"))
     .reduce((s, e) => s + (+e.tutar || 0), 0);
-  const maas = exp
-    .filter((e) => e.kat?.includes("Maaş") || e.kat?.includes("Personel"))
-    .reduce((s, e) => s + (+e.tutar || 0), 0);
+  const buckets = sumSalaryBuckets(exp, salaryAllocation);
+  const maas = buckets.total;
   const nakliye = exp
     .filter((e) => e.kat?.includes("Kargo") || e.kat?.includes("Nakliye"))
     .reduce((s, e) => s + (+e.tutar || 0), 0);
@@ -95,12 +117,30 @@ export function buildErpReportSnapshot(
       ["PLX sipariş", String(plxOrd.length)],
       ["Poly sipariş", String(polyOrd.length)],
     ],
-    averages: [
-      ["Parça başı ortalama (ciro ÷ adet)", avg(topToplam, topAdet)],
-      ["Sipariş başı ortalama (ciro ÷ sipariş)", avg(topToplam, sipAdet)],
-      ["Parça başı tahsilat", avg(topTah, topAdet)],
-      ["Sipariş başı tahsilat", avg(topTah, sipAdet)],
-    ],
+    averages: (() => {
+      const closed = orders.filter(
+        (o) =>
+          o.durum === "biten" &&
+          Boolean(String(o.closedAt || "").trim()) &&
+          isInMonth(o.closedAt, ym)
+      );
+      const lead = computeLeadTimeStats(closed);
+      return [
+        ["Parça başı ortalama (ciro ÷ adet)", avg(topToplam, topAdet)],
+        ["Sipariş başı ortalama (ciro ÷ sipariş)", avg(topToplam, sipAdet)],
+        ["Parça başı tahsilat", avg(topTah, topAdet)],
+        ["Sipariş başı tahsilat", avg(topTah, sipAdet)],
+        [
+          "Ort. tamamlanma süresi (açılış → kapama)",
+          fmtLeadDays(lead.avgDays),
+        ],
+        ["Medyan tamamlanma süresi", fmtLeadDays(lead.medianDays)],
+        [
+          "Kapama tarihi bilinen iş",
+          lead.count ? String(lead.count) : "—",
+        ],
+      ];
+    })(),
     revenue: [
       ["Toplam ciro", fmtM(topToplam)],
       ["Tahsilat", fmtM(topTah)],
@@ -125,6 +165,27 @@ export function buildErpReportSnapshot(
       ["Maaşların birim maliyeti", avg(maas, topAdet)],
       ["Sipariş maliyeti", avg(maas, sipAdet)],
     ],
+    salaryProduction: salaryRows(
+      "üretim maaş",
+      buckets.production,
+      topToplam,
+      topAdet,
+      sipAdet
+    ),
+    salaryManagement: salaryRows(
+      "yönetim maaş",
+      buckets.management,
+      topToplam,
+      topAdet,
+      sipAdet
+    ),
+    salaryUnassigned: salaryRows(
+      "atanmamış maaş",
+      buckets.unassigned,
+      topToplam,
+      topAdet,
+      sipAdet
+    ),
     cargo: [
       ["Toplam nakliye gideri", fmtM(nakliye)],
       ["Nakliyenin ciroda yüzdesi", pct(nakliye, topToplam)],

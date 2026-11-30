@@ -120,7 +120,13 @@ function snapshotToText(s: ErpReportSnapshot, ym: string): string {
     reportBlock("Ciro Analizi", s.revenue),
     reportBlock("Reklam Maliyetleri", s.ads),
     reportBlock("Hammadde / Genel Maliyet", s.cost),
-    reportBlock("Maaşlar", s.salary),
+    reportBlock("Üretim Maaşlar", s.salaryProduction),
+    reportBlock("Yönetim Maaşlar", s.salaryManagement),
+    ...(s.salaryUnassigned[0]?.[1] &&
+    s.salaryUnassigned[0][1] !== fmtM(0) &&
+    s.salaryUnassigned[0][1] !== "—"
+      ? [reportBlock("Atanmamış Maaşlar", s.salaryUnassigned)]
+      : []),
     reportBlock("Nakliye", s.cargo),
     reportBlock("Özet", [
       ["Tahsilat oranı", `${s.summary.tahRate}%`],
@@ -366,7 +372,15 @@ export function buildMonthlyReportEmail(
     <table style="border-collapse:collapse;width:100%;">${tableRows(analysis.topExpenses)}</table>
     ${section("Reklam", snap.ads)}
     ${section("Maliyet", snap.cost)}
-    ${section("Maaşlar", snap.salary)}
+    ${section("Üretim Maaşlar", snap.salaryProduction)}
+    ${section("Yönetim Maaşlar", snap.salaryManagement)}
+    ${
+      snap.salaryUnassigned[0]?.[1] &&
+      snap.salaryUnassigned[0][1] !== fmtM(0) &&
+      snap.salaryUnassigned[0][1] !== "—"
+        ? section("Atanmamış Maaşlar", snap.salaryUnassigned)
+        : ""
+    }
     ${section("Nakliye", snap.cargo)}
   </div>`;
 

@@ -61,11 +61,21 @@ export interface ErpRecurringExpense {
   created_at: string;
 }
 
+/** Personel/Maaş giderlerinin rapor kovası (isim → üretim veya yönetim). */
+export type ErpSalaryAllocation = {
+  /** Üretim birim işçiliğine yazılır (açıklama/alt kategoride geçen isimler). */
+  productionNames: string[];
+  /** Yönetim birim maliyetine yazılır. */
+  managementNames: string[];
+};
+
 export interface ErpSettings {
   orderCats: string[];
   expCats: string[];
   /** Gider kategorisi → alt kategori listesi */
   expSubCats?: Record<string, string[]>;
+  /** Maaş giderlerini üretim / yönetim olarak ayırır. */
+  salaryAllocation?: ErpSalaryAllocation;
 }
 
 export type ErpTodoStatus = "bekleyen" | "biten";

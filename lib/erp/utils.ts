@@ -22,6 +22,12 @@ export const DEF_EXP_CATS = [
   "Diğer",
 ];
 
+/** Varsayılan maaş ayrımı (düzenlenebilir — Tanımlamalar). */
+export const DEF_SALARY_ALLOCATION = {
+  productionNames: ["Muhsin", "Muhammed"],
+  managementNames: ["Eda", "Elif"],
+} as const;
+
 const HOLIDAYS = ["01-01", "04-23", "05-01", "05-19", "07-15", "08-30", "10-29"];
 
 export function isWorkday(d: Date): boolean {
@@ -333,6 +339,145 @@ export function buildMonthlyTahsilatMap(
 /** Tahsil edilmemiş kalan bakiyelerin toplamı. */
 export function computeAlacak(orders: ErpOrder[]): number {
   return orders.reduce((s, o) => s + orderKalan(o), 0);
+}
+
+/**
+ * Sipariş açılış → kapama süresi (takvim günü).
+ * Sadece biten + closedAt dolu kayıtlarda; yoksa null.
+ */
+export function orderLeadTimeDays(o: ErpOrder): number | null {
+  if (o.durum !== "biten") return null;
+  const start =
+    toInputDateValue(o.tarih) || String(o.tarih || "").trim().slice(0, 10);
+  const end =
+    toInputDateValue(o.closedAt) ||
+    String(o.closedAt || "").trim().slice(0, 10);
+  if (!start || !end || !/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) {
+    return null;
+  }
+  const a = new Date(start + "T12:00:00").getTime();
+  const b = new Date(end + "T12:00:00").getTime();
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  const days = Math.round((b - a) / 864e5);
+  if (days < 0) return null;
+  return days;
+}
+
+export type LeadTimeStats = {
+  count: number;
+  avgDays: number | null;
+  medianDays: number | null;
+  minDays: number | null;
+  maxDays: number | null;
+};
+
+export function computeLeadTimeStats(orders: ErpOrder[]): LeadTimeStats {
+  const days = orders
+    .map((o) => orderLeadTimeDays(o))
+    .filter((d): d is number => d != null)
+    .sort((a, b) => a - b);
+  if (!days.length) {
+    return {
+      count: 0,
+      avgDays: null,
+      medianDays: null,
+      minDays: null,
+      maxDays: null,
+    };
+  }
+  const sum = days.reduce((s, d) => s + d, 0);
+  const mid = Math.floor(days.length / 2);
+  const median =
+    days.length % 2 === 0
+      ? (days[mid - 1] + days[mid]) / 2
+      : days[mid];
+  return {
+    count: days.length,
+    avgDays: sum / days.length,
+    medianDays: median,
+    minDays: days[0],
+    maxDays: days[days.length - 1],
+  };
+}
+
+/** Gün süresini rapor satırı için formatla. */
+export function fmtLeadDays(n: number | null | undefined): string {
+  if (n == null || !Number.isFinite(n)) return "—";
+  const rounded = Math.round(n * 10) / 10;
+  const text =
+    Number.isInteger(rounded) || Math.abs(rounded - Math.round(rounded)) < 0.05
+      ? String(Math.round(rounded))
+      : rounded.toLocaleString("tr-TR", {
+          minimumFractionDigits: 1,
+          maximumFractionDigits: 1,
+        });
+  return `${text} gün`;
+}
+
+export function isSalaryExpense(e: ErpExpense): boolean {
+  const kat = String(e.kat || "");
+  return kat.includes("Maaş") || kat.includes("Personel");
+}
+
+export type SalaryBucket = "production" | "management" | "unassigned";
+
+function normalizeNameToken(s: string): string {
+  return s.trim().toLocaleLowerCase("tr");
+}
+
+/** Gider açıklama + alt kategori metninde isim eşleşmesi. */
+export function matchSalaryBucket(
+  e: ErpExpense,
+  allocation?: {
+    productionNames?: string[];
+    managementNames?: string[];
+  } | null
+): SalaryBucket {
+  if (!isSalaryExpense(e)) return "unassigned";
+  const hay = normalizeNameToken(`${e.acik || ""} ${e.subkat || ""}`);
+  if (!hay) return "unassigned";
+  const prod = allocation?.productionNames ?? DEF_SALARY_ALLOCATION.productionNames;
+  const mgmt = allocation?.managementNames ?? DEF_SALARY_ALLOCATION.managementNames;
+  for (const name of prod) {
+    const n = normalizeNameToken(name);
+    if (n && hay.includes(n)) return "production";
+  }
+  for (const name of mgmt) {
+    const n = normalizeNameToken(name);
+    if (n && hay.includes(n)) return "management";
+  }
+  return "unassigned";
+}
+
+export function sumSalaryBuckets(
+  expenses: ErpExpense[],
+  allocation?: {
+    productionNames?: string[];
+    managementNames?: string[];
+  } | null
+): {
+  production: number;
+  management: number;
+  unassigned: number;
+  total: number;
+} {
+  let production = 0;
+  let management = 0;
+  let unassigned = 0;
+  for (const e of expenses) {
+    if (!isSalaryExpense(e)) continue;
+    const amount = +e.tutar || 0;
+    const bucket = matchSalaryBucket(e, allocation);
+    if (bucket === "production") production += amount;
+    else if (bucket === "management") management += amount;
+    else unassigned += amount;
+  }
+  return {
+    production,
+    management,
+    unassigned,
+    total: production + management + unassigned,
+  };
 }
 
 export type ExpenseSortKey = "tarih" | "kat" | "acik" | "tutar" | "fatno" | "id";

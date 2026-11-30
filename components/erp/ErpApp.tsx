@@ -71,17 +71,21 @@ import {
   compareOrders,
   compareExpenses,
   computeAlacak,
+  computeLeadTimeStats,
   computeTahsilat,
   computeTahsilatForMonth,
   computeTahsilatMatching,
   buildMonthlyTahsilatMap,
   computeToplamCiro,
+  DEF_SALARY_ALLOCATION,
+  fmtLeadDays,
   getOrderStatus,
   isOrderDueTracked,
   dateMonthKey,
   isInMonth,
   monthStr,
   orderListKalan,
+  sumSalaryBuckets,
   toInputDateValue,
   type ExpenseSortKey,
   type OrderSortKey,
@@ -476,6 +480,10 @@ export default function ErpApp() {
     orderCats: [],
     expCats: [],
     expSubCats: {},
+    salaryAllocation: {
+      productionNames: [...DEF_SALARY_ALLOCATION.productionNames],
+      managementNames: [...DEF_SALARY_ALLOCATION.managementNames],
+    },
   });
   const [recurringExpenses, setRecurringExpenses] = useState<ErpRecurringExpense[]>([]);
   const [todos, setTodos] = useState<ErpTodo[]>([]);
@@ -526,6 +534,8 @@ export default function ErpApp() {
 
   const [newOrderCat, setNewOrderCat] = useState("");
   const [newExpCat, setNewExpCat] = useState("");
+  const [newSalaryProdName, setNewSalaryProdName] = useState("");
+  const [newSalaryMgmtName, setNewSalaryMgmtName] = useState("");
   const [newExpSubCatByParent, setNewExpSubCatByParent] = useState<Record<string, string>>({});
   const [emailSettings, setEmailSettings] = useState<ErpEmailSettings | null>(null);
   const [labelSettings, setLabelSettings] = useState<ErpLabelSettings>(
@@ -1268,6 +1278,74 @@ export default function ErpApp() {
     [settings, persistSettings]
   );
 
+  const salaryAlloc = useMemo(
+    () => ({
+      productionNames:
+        settings.salaryAllocation?.productionNames ??
+        [...DEF_SALARY_ALLOCATION.productionNames],
+      managementNames:
+        settings.salaryAllocation?.managementNames ??
+        [...DEF_SALARY_ALLOCATION.managementNames],
+    }),
+    [settings.salaryAllocation]
+  );
+
+  const addSalaryName = useCallback(
+    (bucket: "production" | "management") => {
+      const raw =
+        bucket === "production" ? newSalaryProdName : newSalaryMgmtName;
+      const v = raw.trim();
+      if (!v) return;
+      const key =
+        bucket === "production" ? "productionNames" : "managementNames";
+      const otherKey =
+        bucket === "production" ? "managementNames" : "productionNames";
+      const list = salaryAlloc[key];
+      if (list.some((n) => n.toLocaleLowerCase("tr") === v.toLocaleLowerCase("tr"))) {
+        if (bucket === "production") setNewSalaryProdName("");
+        else setNewSalaryMgmtName("");
+        return;
+      }
+      const salaryAllocation = {
+        [key]: [...list, v],
+        [otherKey]: salaryAlloc[otherKey].filter(
+          (n) => n.toLocaleLowerCase("tr") !== v.toLocaleLowerCase("tr")
+        ),
+      } as typeof salaryAlloc;
+      const next = { ...settings, salaryAllocation };
+      if (bucket === "production") setNewSalaryProdName("");
+      else setNewSalaryMgmtName("");
+      setSettings(next);
+      void persistSettings(next);
+    },
+    [
+      newSalaryProdName,
+      newSalaryMgmtName,
+      salaryAlloc,
+      settings,
+      persistSettings,
+    ]
+  );
+
+  const delSalaryName = useCallback(
+    (bucket: "production" | "management", idx: number) => {
+      const key =
+        bucket === "production" ? "productionNames" : "managementNames";
+      const otherKey =
+        bucket === "production" ? "managementNames" : "productionNames";
+      const list = [...salaryAlloc[key]];
+      list.splice(idx, 1);
+      const salaryAllocation = {
+        [key]: list,
+        [otherKey]: salaryAlloc[otherKey],
+      } as typeof salaryAlloc;
+      const next = { ...settings, salaryAllocation };
+      setSettings(next);
+      void persistSettings(next);
+    },
+    [salaryAlloc, settings, persistSettings]
+  );
+
   const saveRecurring = useCallback(async () => {
     const { kat, subkat, acik, tutar, freq, startDate, endDate } = recForm;
     if (!kat || !acik.trim() || !+tutar || !startDate || !endDate) {
@@ -1699,15 +1777,21 @@ Saygılarımla`;
     const reklam = exp
       .filter((e) => e.kat?.includes("Reklam"))
       .reduce((s, e) => s + (+e.tutar || 0), 0);
-    const maas = exp
-      .filter((e) => e.kat?.includes("Maaş") || e.kat?.includes("Personel"))
-      .reduce((s, e) => s + (+e.tutar || 0), 0);
+    const salaryBuckets = sumSalaryBuckets(exp, salaryAlloc);
+    const maas = salaryBuckets.total;
     const nakliye = exp
       .filter((e) => e.kat?.includes("Kargo") || e.kat?.includes("Nakliye"))
       .reduce((s, e) => s + (+e.tutar || 0), 0);
     const safe = (n: number) => (isFinite(n) && !isNaN(n) ? n : 0);
     const pct = (a: number, b: number) => (b ? fmtPct(safe(a / b) * 100) : "—");
     const avg = (a: number, b: number) => (b ? fmtM(safe(a / b)) : "—");
+    const salaryBlock = (label: string, amount: number) =>
+      [
+        [`Toplam ${label} gideri`, fmtM(amount), ""],
+        [`${label} ciroda yüzdesi`, pct(amount, topToplam), "var(--amber)"],
+        [`${label} birim maliyeti`, avg(amount, topAdet), ""],
+        [`${label} sipariş maliyeti`, avg(amount, sipAdet), ""],
+      ] as [string, string, string][];
 
     const week = orders
       .filter(
@@ -1754,6 +1838,15 @@ Saygılarımla`;
     const expMMax = Math.max(...expMonthEntries.map(([, v]) => v), 1);
     const expFaturali = exp.filter((e) => e.fatno || e.dosya).length;
 
+    // Kapama süresi: closedAt dolu biten işler; dönem filtresi kapama tarihine göre
+    const closedForLead = orders.filter(
+      (o) =>
+        o.durum === "biten" &&
+        Boolean(String(o.closedAt || "").trim()) &&
+        dateMatchesPeriod(o.closedAt, rPeriod, rYear)
+    );
+    const leadTime = computeLeadTimeStats(closedForLead);
+
     return {
       production: [
         ["Toplam üretilen adet", topAdet, "var(--blue)"],
@@ -1768,7 +1861,30 @@ Saygılarımla`;
         ["Sipariş başı ortalama (ciro ÷ sipariş)", avg(topToplam, sipAdet), "var(--green)"],
         ["Parça başı tahsilat", avg(topTah, topAdet), ""],
         ["Sipariş başı tahsilat", avg(topTah, sipAdet), ""],
+        [
+          "Ort. tamamlanma süresi (açılış → kapama)",
+          fmtLeadDays(leadTime.avgDays),
+          "var(--blue)",
+        ],
+        [
+          "Medyan tamamlanma süresi",
+          fmtLeadDays(leadTime.medianDays),
+          "",
+        ],
+        [
+          "En hızlı / en uzun kapama",
+          leadTime.count
+            ? `${fmtLeadDays(leadTime.minDays)} / ${fmtLeadDays(leadTime.maxDays)}`
+            : "—",
+          "",
+        ],
+        [
+          "Kapama tarihi bilinen iş",
+          String(leadTime.count),
+          "",
+        ],
       ] as [string, string, string][],
+      leadTime,
       revenue: [
         ["Toplam ciro", fmtM(topToplam), "var(--blue)"],
         ["Tahsilat", fmtM(topTah), "var(--green)"],
@@ -1801,6 +1917,13 @@ Saygılarımla`;
         ["Maaşların birim maliyeti", avg(maas, topAdet), ""],
         ["Maaşların sipariş maliyeti", avg(maas, sipAdet), ""],
       ] as [string, string, string][],
+      salaryProduction: salaryBlock("üretim maaş", salaryBuckets.production),
+      salaryManagement: salaryBlock("yönetim maaş", salaryBuckets.management),
+      salaryUnassigned: salaryBlock(
+        "atanmamış maaş",
+        salaryBuckets.unassigned
+      ),
+      salaryBuckets,
       cargo: [
         ["Toplam nakliye gideri", fmtM(nakliye), ""],
         ["Nakliyenin ciroda yüzdesi", pct(nakliye, topToplam), "var(--amber)"],
@@ -1830,7 +1953,7 @@ Saygılarımla`;
       sipAdet,
       expCount: exp.length,
     };
-  }, [orders, expenses, rPeriod, rYear]);
+  }, [orders, expenses, rPeriod, rYear, salaryAlloc]);
 
   const analysisBars = (rows: BreakdownRow[], color: string) => {
     if (!rows.length) return <div className="empty">Bu dönemde kayıt yok</div>;
@@ -2788,13 +2911,30 @@ Saygılarımla`;
                       {reports.topAdet}
                     </div>
                   </div>
+                  <div className="metric">
+                    <div className="metric-label">Ort. tamamlanma</div>
+                    <div className="metric-value" style={{ color: "var(--blue)" }}>
+                      {fmtLeadDays(reports.leadTime.avgDays)}
+                    </div>
+                    <div className="hint" style={{ marginTop: 4 }}>
+                      {reports.leadTime.count
+                        ? `${reports.leadTime.count} kapalı iş · medyan ${fmtLeadDays(reports.leadTime.medianDays)}`
+                        : "Kapama tarihi olan biten iş yok"}
+                    </div>
+                  </div>
                 </div>
                 <div className="card" style={{ padding: 0, overflow: "hidden", marginBottom: 14 }}>
                   <div className="report-section">Üretim &amp; Sipariş</div>
                   <table className="report-table">
                     <tbody id="r-production">{reportRows(reports.production)}</tbody>
                   </table>
-                  <div className="report-section">Ortalamalar</div>
+                  <div className="report-section">
+                    Ortalamalar &amp; tamamlanma süresi
+                  </div>
+                  <p className="hint" style={{ margin: "8px 14px 0" }}>
+                    Tamamlanma = sipariş tarihi → kapama tarihi (closedAt). Dönem
+                    filtresi kapama tarihine göre uygulanır.
+                  </p>
                   <table className="report-table">
                     <tbody id="r-averages">{reportRows(reports.averages)}</tbody>
                   </table>
@@ -2947,10 +3087,44 @@ Saygılarımla`;
                   <table className="report-table">
                     <tbody id="r-cost">{reportRows(reports.cost)}</tbody>
                   </table>
-                  <div className="report-section">Maaşlar</div>
+                  <div className="report-section">Üretim Maaşlar</div>
+                  <p className="hint" style={{ margin: "6px 14px 0" }}>
+                    Tanımlamalar’daki üretim isimleri · birim işçilik maliyeti
+                    {salaryAlloc.productionNames.length
+                      ? ` (${salaryAlloc.productionNames.join(", ")})`
+                      : ""}
+                  </p>
                   <table className="report-table">
-                    <tbody id="r-salary">{reportRows(reports.salary)}</tbody>
+                    <tbody id="r-salary-prod">
+                      {reportRows(reports.salaryProduction)}
+                    </tbody>
                   </table>
+                  <div className="report-section">Yönetim Maaşlar</div>
+                  <p className="hint" style={{ margin: "6px 14px 0" }}>
+                    Yönetim birim fiyatı
+                    {salaryAlloc.managementNames.length
+                      ? ` (${salaryAlloc.managementNames.join(", ")})`
+                      : ""}
+                  </p>
+                  <table className="report-table">
+                    <tbody id="r-salary-mgmt">
+                      {reportRows(reports.salaryManagement)}
+                    </tbody>
+                  </table>
+                  {reports.salaryBuckets.unassigned > 0 ? (
+                    <>
+                      <div className="report-section">Atanmamış Maaşlar</div>
+                      <p className="hint" style={{ margin: "6px 14px 0" }}>
+                        Personel/Maaş gideri ama isim eşleşmedi — Tanımlamalar’dan
+                        ekle.
+                      </p>
+                      <table className="report-table">
+                        <tbody id="r-salary-unassigned">
+                          {reportRows(reports.salaryUnassigned)}
+                        </tbody>
+                      </table>
+                    </>
+                  ) : null}
                   <div className="report-section">Nakliye</div>
                   <table className="report-table">
                     <tbody id="r-cargo">{reportRows(reports.cargo)}</tbody>
@@ -3202,6 +3376,98 @@ Saygılarımla`;
                   </div>
                 </div>
               </div>
+
+              <div className="card" style={{ marginTop: 14 }}>
+                <div className="card-title">Maaş ayrımı (üretim / yönetim)</div>
+                <p className="hint" style={{ marginBottom: 12 }}>
+                  Personel / Maaş giderlerinde açıklama veya alt kategori bu isimleri
+                  içerirse raporda ilgili kovaya yazılır. Üretim → birim işçilik;
+                  Yönetim → yönetim birim maliyeti.
+                </p>
+                <div className="grid2">
+                  <div>
+                    <div className="fl" style={{ marginBottom: 8 }}>
+                      Üretim (birim işçilik)
+                    </div>
+                    <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+                      <input
+                        placeholder="Örn. Muhsin"
+                        value={newSalaryProdName}
+                        onChange={(e) => setNewSalaryProdName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") addSalaryName("production");
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn sm primary"
+                        onClick={() => addSalaryName("production")}
+                        style={{ flexShrink: 0 }}
+                      >
+                        + Ekle
+                      </button>
+                    </div>
+                    <div className="tag-list">
+                      {salaryAlloc.productionNames.map((n, i) => (
+                        <div className="tag-row" key={`prod-${n}-${i}`}>
+                          <span>{escHtml(n)}</span>
+                          <button
+                            type="button"
+                            className="btn sm danger"
+                            onClick={() => delSalaryName("production", i)}
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
+                      {!salaryAlloc.productionNames.length ? (
+                        <div className="empty">İsim yok</div>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="fl" style={{ marginBottom: 8 }}>
+                      Yönetim (birim yönetim)
+                    </div>
+                    <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+                      <input
+                        placeholder="Örn. Eda"
+                        value={newSalaryMgmtName}
+                        onChange={(e) => setNewSalaryMgmtName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") addSalaryName("management");
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn sm primary"
+                        onClick={() => addSalaryName("management")}
+                        style={{ flexShrink: 0 }}
+                      >
+                        + Ekle
+                      </button>
+                    </div>
+                    <div className="tag-list">
+                      {salaryAlloc.managementNames.map((n, i) => (
+                        <div className="tag-row" key={`mgmt-${n}-${i}`}>
+                          <span>{escHtml(n)}</span>
+                          <button
+                            type="button"
+                            className="btn sm danger"
+                            onClick={() => delSalaryName("management", i)}
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
+                      {!salaryAlloc.managementNames.length ? (
+                        <div className="empty">İsim yok</div>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               <div className="card" style={{ marginTop: 14 }}>
                 <div className="card-title">Tekrarlayan Giderler</div>
                 <p className="hint" style={{ marginBottom: 12 }}>

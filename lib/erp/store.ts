@@ -21,7 +21,12 @@ import {
   normalizeExpenseForImport,
   normalizeOrderForImport,
 } from "./import";
-import { DEF_EXP_CATS, DEF_ORDER_CATS, parseOrderDurum } from "./utils";
+import {
+  DEF_EXP_CATS,
+  DEF_ORDER_CATS,
+  DEF_SALARY_ALLOCATION,
+  parseOrderDurum,
+} from "./utils";
 
 const DATA_DIR = path.join(process.cwd(), "lib", "data");
 const ORDERS_FILE = path.join(DATA_DIR, "erp-orders.json");
@@ -40,7 +45,15 @@ const KV_TODO_RECURRING = "luxury_gallery:erp_todo_recurring";
 const KV_NEXT_ID = "luxury_gallery:erp_next_id";
 
 function defaultSettings(): ErpSettings {
-  return { orderCats: [...DEF_ORDER_CATS], expCats: [...DEF_EXP_CATS], expSubCats: {} };
+  return {
+    orderCats: [...DEF_ORDER_CATS],
+    expCats: [...DEF_EXP_CATS],
+    expSubCats: {},
+    salaryAllocation: {
+      productionNames: [...DEF_SALARY_ALLOCATION.productionNames],
+      managementNames: [...DEF_SALARY_ALLOCATION.managementNames],
+    },
+  };
 }
 
 async function readJsonFile<T>(filePath: string, fallback: T): Promise<T> {
@@ -210,10 +223,21 @@ function normalizeSettings(raw: unknown): ErpSettings {
           ])
         )
       : {};
+  const rawAlloc =
+    s.salaryAllocation && typeof s.salaryAllocation === "object"
+      ? (s.salaryAllocation as Record<string, unknown>)
+      : null;
+  const productionNames = Array.isArray(rawAlloc?.productionNames)
+    ? rawAlloc!.productionNames.map(String).map((x) => x.trim()).filter(Boolean)
+    : [...DEF_SALARY_ALLOCATION.productionNames];
+  const managementNames = Array.isArray(rawAlloc?.managementNames)
+    ? rawAlloc!.managementNames.map(String).map((x) => x.trim()).filter(Boolean)
+    : [...DEF_SALARY_ALLOCATION.managementNames];
   return {
     orderCats: orderCats.length ? orderCats : [...DEF_ORDER_CATS],
     expCats: expCats.length ? expCats : [...DEF_EXP_CATS],
     expSubCats,
+    salaryAllocation: { productionNames, managementNames },
   };
 }
 
