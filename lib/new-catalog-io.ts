@@ -1,10 +1,8 @@
 import { promises as fs } from "fs";
 import path from "path";
+import { randomUUID } from "crypto";
 import { kvGetJson, kvSetJson, isKvAvailable } from "./kv-adapter";
-import {
-  readCategoriesFromFile,
-  writeCategoriesToFile,
-} from "./categories-io";
+import { readCategoriesFromFile } from "./categories-io";
 import { readArtworksFromFile, type ArtworkJson } from "./artworks-io";
 import {
   slugifyCategoryName,
@@ -12,6 +10,7 @@ import {
   type NewCatalogPriceVariant,
   type NewCatalogCategory,
   type NewCatalogConfig,
+  type NewCatalogItem,
   type NewCatalogPickerItem,
   type NewCatalogPublic,
   type NewCatalogPublicCategory,
@@ -43,6 +42,56 @@ function formatUSD(n: number): string {
   return `$${Math.round(n).toLocaleString("en-US")}`;
 }
 
+function normalizePriceVariants(raw: unknown): NewCatalogPriceVariant[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const variants = raw
+    .filter(
+      (v): v is NewCatalogPriceVariant =>
+        Boolean(
+          v &&
+            typeof v === "object" &&
+            typeof (v as { size?: unknown }).size === "string" &&
+            typeof (v as { priceTRY?: unknown }).priceTRY === "number"
+        )
+    )
+    .map((v) => ({
+      size: String(v.size || "").trim(),
+      sizeEN: typeof v.sizeEN === "string" ? v.sizeEN : undefined,
+      priceTRY: Number(v.priceTRY) || 0,
+      priceUSD: Number.isFinite(Number(v.priceUSD))
+        ? Number(v.priceUSD)
+        : undefined,
+    }))
+    .filter(
+      (v) =>
+        v.size &&
+        (v.priceTRY > 0 ||
+          (typeof v.priceUSD === "number" && v.priceUSD > 0))
+    );
+  return variants.length ? variants : undefined;
+}
+
+function normalizeItem(raw: unknown): NewCatalogItem | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const id = asString(r.id).trim();
+  const imageUrl = asString(r.imageUrl).trim();
+  const categoryId = asString(r.categoryId).trim();
+  if (!id || !imageUrl || !categoryId) return null;
+  const mediaType =
+    r.mediaType === "video" || VIDEO_EXT.test(imageUrl) ? "video" : "image";
+  return {
+    id,
+    title: asString(r.title).trim() || "Untitled",
+    imageUrl,
+    thumbnailUrl: asString(r.thumbnailUrl).trim() || undefined,
+    dimensions: asString(r.dimensions).trim() || undefined,
+    mediaType,
+    categoryId,
+    sourceArtworkId: asString(r.sourceArtworkId).trim() || undefined,
+  };
+}
+
 function normalizeCategory(raw: unknown, index: number): NewCatalogCategory | null {
   if (!raw || typeof raw !== "object") return null;
   const c = raw as Record<string, unknown>;
@@ -54,32 +103,6 @@ function normalizeCategory(raw: unknown, index: number): NewCatalogCategory | nu
         .map((x) => x.trim())
         .filter(Boolean)
     : [];
-  const variants = Array.isArray(c.priceVariants)
-    ? c.priceVariants
-        .filter(
-          (v): v is NewCatalogPriceVariant =>
-            Boolean(
-              v &&
-                typeof v === "object" &&
-                typeof (v as { size?: unknown }).size === "string" &&
-                typeof (v as { priceTRY?: unknown }).priceTRY === "number"
-            )
-        )
-        .map((v) => ({
-          size: String(v.size || "").trim(),
-          sizeEN: typeof v.sizeEN === "string" ? v.sizeEN : undefined,
-          priceTRY: Number(v.priceTRY) || 0,
-          priceUSD: Number.isFinite(Number(v.priceUSD))
-            ? Number(v.priceUSD)
-            : undefined,
-        }))
-        .filter(
-          (v) =>
-            v.size &&
-            (v.priceTRY > 0 ||
-              (typeof v.priceUSD === "number" && v.priceUSD > 0))
-        )
-    : [];
   return {
     id: asString(c.id).trim() || slugifyCategoryName(name),
     name,
@@ -89,8 +112,7 @@ function normalizeCategory(raw: unknown, index: number): NewCatalogCategory | nu
         ? c.sortOrder
         : index + 1,
     intro: asString(c.intro).trim(),
-    // Sadece bu katalogda elle girilenler; galeri/artworks fiyatı kopyalanmaz.
-    priceVariants: variants.length ? variants : undefined,
+    priceVariants: normalizePriceVariants(c.priceVariants),
     selectedArtworkIds: Array.from(new Set(ids)),
   };
 }
@@ -105,6 +127,12 @@ export function normalizeNewCatalog(raw: unknown): NewCatalogConfig | null {
         .sort((a, b) => a.sortOrder - b.sortOrder)
     : [];
 
+  const items = Array.isArray(c.items)
+    ? c.items
+        .map((x) => normalizeItem(x))
+        .filter((x): x is NewCatalogItem => Boolean(x))
+    : [];
+
   return {
     brand: asString(c.brand, "MELİKE SEVİNÇ").trim() || "MELİKE SEVİNÇ",
     subtitle: asString(c.subtitle, "SELECTED WORKS").trim(),
@@ -115,7 +143,28 @@ export function normalizeNewCatalog(raw: unknown): NewCatalogConfig | null {
       c.priceNote,
       "Farklı ölçüler ve renkler için talep edebilirsiniz. İstenilen her ölçü ve renk için talep oluşturabilirsiniz."
     ).trim(),
-    heroImage: asString(c.heroImage).trim(),
+    heroImage: (() => {
+      const images = Array.isArray(c.heroImages)
+        ? c.heroImages
+            .filter((x): x is string => typeof x === "string")
+            .map((x) => x.trim())
+            .filter(Boolean)
+        : [];
+      const single = asString(c.heroImage).trim();
+      if (images.length) return images[0];
+      return single;
+    })(),
+    heroImages: (() => {
+      const images = Array.isArray(c.heroImages)
+        ? c.heroImages
+            .filter((x): x is string => typeof x === "string")
+            .map((x) => x.trim())
+            .filter(Boolean)
+        : [];
+      const single = asString(c.heroImage).trim();
+      if (images.length) return Array.from(new Set(images));
+      return single ? [single] : [];
+    })(),
     artistName: asString(c.artistName, "Melike Sevinç").trim(),
     artistRole: asString(c.artistRole, "Artist / Sculptor").trim(),
     website: asString(c.website, "https://www.melikesevinc.com").trim(),
@@ -123,6 +172,7 @@ export function normalizeNewCatalog(raw: unknown): NewCatalogConfig | null {
       c.instagram,
       "https://www.instagram.com/bymelikesevinc"
     ).trim(),
+    items,
     categories,
     updatedAt: asString(c.updatedAt).trim() || new Date().toISOString(),
   };
@@ -139,10 +189,12 @@ function defaultConfig(categories: NewCatalogCategory[]): NewCatalogConfig {
     priceNote:
       "Farklı ölçüler ve renkler için talep edebilirsiniz. İstenilen her ölçü ve renk için talep oluşturabilirsiniz.",
     heroImage: "",
+    heroImages: [],
     artistName: "Melike Sevinç",
     artistRole: "Artist / Sculptor",
     website: "https://www.melikesevinc.com",
     instagram: "https://www.instagram.com/bymelikesevinc",
+    items: [],
     categories,
     updatedAt: new Date().toISOString(),
   };
@@ -171,28 +223,97 @@ async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   }
 }
 
-/** Galeri kategorilerinde Uncategorized yoksa oluşturur. */
-export async function ensureUncategorizedCategory(): Promise<void> {
-  const cats = await readCategoriesFromFile();
-  const exists = cats.some(
-    (c) => c.name.trim().toLowerCase() === UNCATEGORIZED_CATEGORY_NAME.toLowerCase()
-  );
-  if (exists) return;
-  cats.push({
-    name: UNCATEGORIZED_CATEGORY_NAME,
-    color: "#71717a",
-    icon: "📁",
-    order: 9999,
-  });
-  await writeCategoriesToFile(cats);
+function artworkToItem(art: ArtworkJson, categoryId: string): NewCatalogItem {
+  const imageUrl = toPublicUrl(art.filename);
+  const thumbnailUrl =
+    typeof art.thumbnailFilename === "string" && art.thumbnailFilename.trim()
+      ? toPublicUrl(art.thumbnailFilename)
+      : undefined;
+  return {
+    id: art.id,
+    title: (art.titleTR || art.titleEN || art.category || "Untitled").trim() || "Untitled",
+    imageUrl,
+    thumbnailUrl,
+    dimensions: (art.dimensionsCM || "").trim() || undefined,
+    mediaType: VIDEO_EXT.test(art.filename) || VIDEO_EXT.test(imageUrl) ? "video" : "image",
+    categoryId,
+    sourceArtworkId: art.id,
+  };
 }
 
-/** Galeri kategorilerinden /new kategorilerini üretir (seçimler korunur). */
-export async function syncNewCatalogCategories(
-  existing?: NewCatalogConfig | null
+/** New Katalog içinde Uncategorized yoksa ekler (artworks’e dokunmaz). */
+export function ensureUncategorizedInCatalog(
+  config: NewCatalogConfig
+): NewCatalogConfig {
+  const exists = config.categories.some(
+    (c) => c.name.trim().toLowerCase() === UNCATEGORIZED_CATEGORY_NAME.toLowerCase()
+  );
+  if (exists) return config;
+  const next: NewCatalogCategory = {
+    id: "uncategorized",
+    name: UNCATEGORIZED_CATEGORY_NAME,
+    enabled: true,
+    sortOrder: (config.categories.length || 0) + 1,
+    intro: "",
+    selectedArtworkIds: [],
+  };
+  return {
+    ...config,
+    categories: [...config.categories, next],
+  };
+}
+
+/**
+ * Seçili ama items’ta olmayan id’leri artworks’ten bir kez kopyalar.
+ * Mevcut item title’larına dokunmaz.
+ */
+export async function hydrateMissingSelectedItems(
+  config: NewCatalogConfig
+): Promise<{ config: NewCatalogConfig; changed: boolean }> {
+  const items = [...(config.items ?? [])];
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const missing: Array<{ id: string; categoryId: string }> = [];
+  for (const cat of config.categories) {
+    for (const id of cat.selectedArtworkIds) {
+      if (!byId.has(id)) missing.push({ id, categoryId: cat.id });
+    }
+  }
+  if (missing.length === 0) {
+    return { config, changed: false };
+  }
+
+  const artworks = await readArtworksFromFile();
+  const artById = new Map(artworks.map((a) => [a.id, a]));
+  let changed = false;
+  for (const m of missing) {
+    const art = artById.get(m.id);
+    if (!art) continue;
+    const item = artworkToItem(art, m.categoryId);
+    items.push(item);
+    byId.set(item.id, item);
+    changed = true;
+  }
+  if (!changed) return { config, changed: false };
+  const next = normalizeNewCatalog({ ...config, items });
+  return { config: next ?? { ...config, items }, changed: true };
+}
+
+/**
+ * Artworks + galeri kategorilerinden New Katalog’a one-way içe aktarım.
+ * Var olan kategori adlarını / item title’larını ezmez.
+ */
+export async function importArtworksIntoNewCatalog(
+  existing: NewCatalogConfig
 ): Promise<NewCatalogConfig> {
-  await ensureUncategorizedCategory();
+  let config = ensureUncategorizedInCatalog(existing);
   const galleryCats = await readCategoriesFromFile();
+  const artworks = await readArtworksFromFile();
+
+  const categories = [...config.categories];
+  const catByName = new Map(
+    categories.map((c) => [c.name.trim().toLowerCase(), c] as const)
+  );
+
   const visible = galleryCats
     .filter((c) => !c.hidden)
     .slice()
@@ -201,52 +322,89 @@ export async function syncNewCatalogCategories(
         a.name.trim().toLowerCase() === UNCATEGORIZED_CATEGORY_NAME.toLowerCase();
       const bUnc =
         b.name.trim().toLowerCase() === UNCATEGORIZED_CATEGORY_NAME.toLowerCase();
-      if (aUnc !== bUnc) return aUnc ? 1 : -1; // Uncategorized sonda
+      if (aUnc !== bUnc) return aUnc ? 1 : -1;
       return (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name, "tr");
     });
 
-  const prevByName = new Map(
-    (existing?.categories ?? []).map((c) => [c.name.toLowerCase(), c])
-  );
-
-  const categories: NewCatalogCategory[] = visible.map((g, index) => {
-    const prev = prevByName.get(g.name.toLowerCase());
-    return {
-      id: prev?.id || slugifyCategoryName(g.name),
+  for (const g of visible) {
+    const key = g.name.trim().toLowerCase();
+    if (catByName.has(key)) continue;
+    const neu: NewCatalogCategory = {
+      id: `${slugifyCategoryName(g.name)}-${randomUUID().slice(0, 6)}`,
       name: g.name,
-      enabled: prev?.enabled ?? true,
-      sortOrder: prev?.sortOrder ?? index + 1,
-      intro: prev?.intro ?? "",
-      priceVariants: prev?.priceVariants,
-      selectedArtworkIds: prev?.selectedArtworkIds ?? [],
+      enabled: true,
+      sortOrder: categories.length + 1,
+      intro: "",
+      selectedArtworkIds: [],
     };
+    categories.push(neu);
+    catByName.set(key, neu);
+  }
+
+  const unc =
+    catByName.get(UNCATEGORIZED_CATEGORY_NAME.toLowerCase()) ||
+    categories.find(
+      (c) =>
+        c.name.trim().toLowerCase() === UNCATEGORIZED_CATEGORY_NAME.toLowerCase()
+    );
+
+  const items = [...(config.items ?? [])];
+  const itemById = new Map(items.map((i) => [i.id, i]));
+
+  for (const art of artworks) {
+    if (itemById.has(art.id)) continue;
+    const cat =
+      catByName.get(art.category.trim().toLowerCase()) || unc || categories[0];
+    if (!cat) continue;
+    const item = artworkToItem(art, cat.id);
+    items.push(item);
+    itemById.set(item.id, item);
+  }
+
+  const next = normalizeNewCatalog({
+    ...config,
+    categories: categories.map((c, i) => ({ ...c, sortOrder: c.sortOrder || i + 1 })),
+    items,
+    updatedAt: new Date().toISOString(),
   });
+  return next ?? { ...config, categories, items };
+}
 
-  const base = existing
-    ? { ...existing, categories, updatedAt: new Date().toISOString() }
-    : defaultConfig(categories);
-
-  return normalizeNewCatalog(base) ?? defaultConfig(categories);
+/** @deprecated importArtworksIntoNewCatalog kullan; geriye uyumluluk. */
+export async function syncNewCatalogCategories(
+  existing?: NewCatalogConfig | null
+): Promise<NewCatalogConfig> {
+  const base = existing ?? defaultConfig([]);
+  return importArtworksIntoNewCatalog(base);
 }
 
 export async function readNewCatalogConfig(): Promise<NewCatalogConfig> {
+  let config: NewCatalogConfig | null = null;
   try {
     const kvVal = await withTimeout(kvGetJson<NewCatalogConfig>(KV_KEY), 4000);
-    const fromKv = normalizeNewCatalog(kvVal);
-    if (fromKv && fromKv.categories.length) return fromKv;
+    config = normalizeNewCatalog(kvVal);
   } catch {
     // fall through
   }
 
-  const seed = await readSeedFile();
-  if (seed && seed.categories.length) {
-    void persistConfig(seed).catch(() => undefined);
-    return seed;
+  if (!config || (!config.categories.length && !config.items.length)) {
+    const seed = await readSeedFile();
+    if (seed) config = seed;
   }
 
-  const synced = await syncNewCatalogCategories(null);
-  void persistConfig(synced).catch(() => undefined);
-  return synced;
+  if (!config) {
+    config = defaultConfig([]);
+  }
+
+  config = ensureUncategorizedInCatalog(config);
+  const hydrated = await hydrateMissingSelectedItems(config);
+  config = hydrated.config;
+
+  if (hydrated.changed || !config.categories.length) {
+    void persistConfig(config).catch(() => undefined);
+  }
+
+  return config;
 }
 
 async function persistConfig(config: NewCatalogConfig): Promise<void> {
@@ -271,23 +429,13 @@ export async function writeNewCatalogConfig(
   return next;
 }
 
-function artworkToWork(
-  art: ArtworkJson,
+function itemToWork(
+  item: NewCatalogItem,
   index: number,
   categoryName: string,
   categoryPriceVariants: NewCatalogPriceVariant[] | undefined,
   viewerGallery: "turkish" | "international"
 ): NewCatalogWork {
-  const imageUrl = toPublicUrl(art.filename);
-  const thumbnailUrl =
-    typeof art.thumbnailFilename === "string" && art.thumbnailFilename.trim()
-      ? toPublicUrl(art.thumbnailFilename)
-      : "";
-  const mediaType = VIDEO_EXT.test(art.filename) ? "video" : "image";
-  const title =
-    (art.titleTR || art.titleEN || art.category || "Untitled").trim() || "Untitled";
-
-  // Fiyatlar SADECE /admin/new kategori priceVariants — eski artworks fiyatı ASLA kullanılmaz.
   const normalizedVariants = Array.isArray(categoryPriceVariants)
     ? categoryPriceVariants
         .map((v) => ({
@@ -313,25 +461,27 @@ function artworkToWork(
       ? firstVariant.priceUSD
       : 0;
 
+  const imageUrl = toPublicUrl(item.imageUrl);
+  const thumbnailUrl = item.thumbnailUrl
+    ? toPublicUrl(item.thumbnailUrl)
+    : "";
+
   return {
-    id: art.id,
-    artworkId: art.id,
+    id: item.id,
+    artworkId: item.sourceArtworkId || item.id,
     number: String(index + 1).padStart(2, "0"),
-    title,
+    title: item.title || "Untitled",
     year: "",
-    category: categoryName || art.category,
+    category: categoryName,
     material: "",
-    dimensions: (art.dimensionsCM || "").trim(),
+    dimensions: (item.dimensions || "").trim(),
     priceTR:
-      viewerGallery === "international"
-        ? ""
-        : formatTRY(priceTRYValue),
-    priceUSD:
-      viewerGallery === "turkish" ? "" : formatUSD(priceUSDValue),
+      viewerGallery === "international" ? "" : formatTRY(priceTRYValue),
+    priceUSD: viewerGallery === "turkish" ? "" : formatUSD(priceUSDValue),
     priceVariants: normalizedVariants.length ? normalizedVariants : undefined,
     imageUrl,
     thumbnailUrl,
-    mediaType,
+    mediaType: item.mediaType,
     images: [imageUrl].filter(Boolean),
     sortOrder: index + 1,
   };
@@ -341,23 +491,16 @@ export async function buildNewCatalogPublic(
   viewerGallery: "turkish" | "international" = "turkish"
 ): Promise<NewCatalogPublic> {
   const config = await readNewCatalogConfig();
-  const artworks = await readArtworksFromFile();
-  const byId = new Map(artworks.map((a) => [a.id, a]));
+  const byId = new Map(config.items.map((i) => [i.id, i]));
 
   const categories: NewCatalogPublicCategory[] = config.categories
     .filter((c) => c.enabled)
     .map((c) => {
       const works = c.selectedArtworkIds
         .map((id, i) => {
-          const art = byId.get(id);
-          if (!art) return null;
-          return artworkToWork(
-            art,
-            i,
-            c.name,
-            c.priceVariants,
-            viewerGallery
-          );
+          const item = byId.get(id);
+          if (!item) return null;
+          return itemToWork(item, i, c.name, c.priceVariants, viewerGallery);
         })
         .filter((w): w is NewCatalogWork => Boolean(w));
 
@@ -381,7 +524,12 @@ export async function buildNewCatalogPublic(
     tagline: config.tagline,
     intro: config.intro,
     priceNote: config.priceNote,
-    heroImage: config.heroImage,
+    heroImage: config.heroImages[0] || config.heroImage || "",
+    heroImages: config.heroImages?.length
+      ? config.heroImages
+      : config.heroImage
+        ? [config.heroImage]
+        : [],
     artistName: config.artistName,
     artistRole: config.artistRole,
     website: config.website,
@@ -392,32 +540,33 @@ export async function buildNewCatalogPublic(
   };
 }
 
-/** Admin picker: bir kategorideki tüm galeri eserleri. */
+/** Admin picker: kategorideki New Katalog öğeleri. */
+export function listItemsForCategory(
+  config: NewCatalogConfig,
+  categoryId: string
+): NewCatalogPickerItem[] {
+  return (config.items ?? [])
+    .filter((i) => i.categoryId === categoryId)
+    .map((i) => ({
+      id: i.id,
+      title: i.title || "Untitled",
+      imageUrl: toPublicUrl(i.imageUrl),
+      thumbnailUrl: i.thumbnailUrl ? toPublicUrl(i.thumbnailUrl) : "",
+      dimensions: i.dimensions || "",
+      priceTR: "",
+      priceUSD: "",
+      mediaType: i.mediaType,
+    }));
+}
+
+/** @deprecated listItemsForCategory — artworks bağımlılığı kaldırıldı. */
 export async function listArtworksForPicker(
   categoryName: string
 ): Promise<NewCatalogPickerItem[]> {
-  const artworks = await readArtworksFromFile();
-  const name = categoryName.trim().toLowerCase();
-  return artworks
-    .filter((a) => a.category.trim().toLowerCase() === name)
-    .map((a) => {
-      const imageUrl = toPublicUrl(a.filename);
-      const thumbnailUrl =
-        typeof a.thumbnailFilename === "string" && a.thumbnailFilename.trim()
-          ? toPublicUrl(a.thumbnailFilename)
-          : "";
-      return {
-        id: a.id,
-        title: (a.titleTR || a.titleEN || a.category || a.id).trim(),
-        imageUrl,
-        thumbnailUrl,
-        dimensions: a.dimensionsCM || "",
-        // Admin picker’da eski katalog fiyatı gösterme — /new fiyatı ayrı yönetilir.
-        priceTR: "",
-        priceUSD: "",
-        mediaType: (VIDEO_EXT.test(a.filename) ? "video" : "image") as
-          | "image"
-          | "video",
-      };
-    });
+  const config = await readNewCatalogConfig();
+  const cat = config.categories.find(
+    (c) => c.name.trim().toLowerCase() === categoryName.trim().toLowerCase()
+  );
+  if (!cat) return [];
+  return listItemsForCategory(config, cat.id);
 }

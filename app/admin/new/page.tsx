@@ -15,6 +15,7 @@ import type {
   NewCatalogPickerItem,
   NewCatalogPriceVariant,
 } from "@/lib/new-catalog-types";
+import { slugifyCategoryName } from "@/lib/new-catalog-types";
 import { displayMediaSrc, isVideoUrl } from "@/lib/tanidikalan-media";
 import {
   applyPercentWithRoundingTry,
@@ -26,8 +27,6 @@ export default function AdminNewCatalogPage() {
   const [auth, setAuth] = useState<boolean | null>(null);
   const [catalog, setCatalog] = useState<NewCatalogConfig | null>(null);
   const [activeCatId, setActiveCatId] = useState<string>("");
-  const [picker, setPicker] = useState<NewCatalogPickerItem[]>([]);
-  const [loadingPicker, setLoadingPicker] = useState(false);
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState("");
@@ -53,6 +52,10 @@ export default function AdminNewCatalogPage() {
       category?: string;
     }>;
   } | null>(null);
+  const [openPriceList, setOpenPriceList] = useState(false);
+  const [openHero, setOpenHero] = useState(false);
+  const [openPageTexts, setOpenPageTexts] = useState(false);
+  const [moveItemId, setMoveItemId] = useState<string | null>(null);
   const UPLOAD_BATCH = 3;
 
   const activeCat = useMemo(
@@ -64,6 +67,23 @@ export default function AdminNewCatalogPage() {
     () => new Set(activeCat?.selectedArtworkIds ?? []),
     [activeCat]
   );
+
+  /** Bu kategorideki New Katalog öğeleri (artworks’ten bağımsız). */
+  const picker: NewCatalogPickerItem[] = useMemo(() => {
+    if (!catalog || !activeCat) return [];
+    return (catalog.items ?? [])
+      .filter((i) => i.categoryId === activeCat.id)
+      .map((i) => ({
+        id: i.id,
+        title: i.title || "Untitled",
+        imageUrl: i.imageUrl,
+        thumbnailUrl: i.thumbnailUrl || "",
+        dimensions: i.dimensions || "",
+        priceTR: "",
+        priceUSD: "",
+        mediaType: i.mediaType,
+      }));
+  }, [catalog, activeCat]);
 
   useEffect(() => {
     let cancelled = false;
@@ -85,7 +105,15 @@ export default function AdminNewCatalogPage() {
     try {
       const res = await adminFetch("/api/admin/new");
       const data = (await res.json()) as NewCatalogConfig;
-      setCatalog(data);
+      setCatalog({
+        ...data,
+        items: Array.isArray(data.items) ? data.items : [],
+        heroImages: Array.isArray(data.heroImages)
+          ? data.heroImages
+          : data.heroImage
+            ? [data.heroImage]
+            : [],
+      });
       setActiveCatId((prev) => prev || data.categories[0]?.id || "");
     } catch (e) {
       alertUnlessAdminAuthError(e, "Katalog yüklenemedi");
@@ -99,21 +127,52 @@ export default function AdminNewCatalogPage() {
     setMessage("");
     try {
       const res = await adminFetch("/api/admin/new/validate-urls");
-      const data = await res.json().catch(() => null);
-      if (res.ok && data) {
-        setValidateResult(data);
+      const data = (await res.json().catch(() => null)) as {
+        error?: string;
+        total?: number;
+        selectedArtworks?: number;
+        ok?: number;
+        dead?: number;
+        deadList?: Array<{
+          id: string;
+          titleTR: string;
+          imageUrl: string;
+          reason?: string;
+          field?: string;
+          category?: string;
+        }>;
+      } | null;
+      if (res.ok && data && typeof data.total === "number") {
+        setValidateResult({
+          total: data.total,
+          selectedArtworks: data.selectedArtworks,
+          ok: data.ok ?? 0,
+          dead: data.dead ?? 0,
+          deadList: data.deadList ?? [],
+        });
         setMessage(
-          data.dead > 0
+          (data.dead ?? 0) > 0
             ? `⚠️ ${data.dead} ölü / sorunlu link bulundu`
-            : `✅ Kontrol tamam — ${data.ok}/${data.total} erişilebilir`
+            : data.total === 0
+              ? "ℹ️ Kontrol edilecek seçili foto / kapak yok"
+              : `✅ Kontrol tamam — ${data.ok}/${data.total} erişilebilir`
         );
       } else {
         setValidateResult({ total: 0, ok: 0, dead: 0, deadList: [] });
-        setMessage("❌ Link kontrolü başarısız");
+        setMessage(
+          `❌ Link kontrolü başarısız${
+            data?.error ? `: ${data.error}` : ` (HTTP ${res.status})`
+          }`
+        );
       }
     } catch (e) {
       alertUnlessAdminAuthError(e, "Link kontrolü başarısız");
       setValidateResult({ total: 0, ok: 0, dead: 0, deadList: [] });
+      setMessage(
+        e instanceof Error
+          ? `❌ Link kontrolü başarısız: ${e.message}`
+          : "❌ Link kontrolü başarısız"
+      );
     } finally {
       setValidateLoading(false);
     }
@@ -123,31 +182,6 @@ export default function AdminNewCatalogPage() {
     if (!auth) return;
     void loadCatalog();
   }, [auth, loadCatalog]);
-
-  const loadPicker = useCallback(async (categoryName: string) => {
-    if (!categoryName) {
-      setPicker([]);
-      return;
-    }
-    setLoadingPicker(true);
-    try {
-      const res = await adminFetch(
-        `/api/admin/new/artworks?category=${encodeURIComponent(categoryName)}`
-      );
-      const data = await res.json();
-      setPicker(Array.isArray(data.artworks) ? data.artworks : []);
-    } catch (e) {
-      alertUnlessAdminAuthError(e, "Eserler yüklenemedi");
-      setPicker([]);
-    } finally {
-      setLoadingPicker(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!activeCat) return;
-    void loadPicker(activeCat.name);
-  }, [activeCat, loadPicker]);
 
   const updateMeta = <K extends keyof NewCatalogConfig>(
     key: K,
@@ -165,6 +199,81 @@ export default function AdminNewCatalogPage() {
           c.id === id ? { ...c, ...patch } : c
         ),
       };
+    });
+  };
+
+  const patchItem = (
+    itemId: string,
+    patch: Partial<{ title: string; dimensions: string; categoryId: string }>
+  ) => {
+    setCatalog((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        items: (prev.items ?? []).map((i) =>
+          i.id === itemId ? { ...i, ...patch } : i
+        ),
+      };
+    });
+  };
+
+  /** Fotoğrafı başka kategoriye taşı; başlığı yeni kategori adı yap. */
+  const moveItemToCategory = (itemId: string, targetCategoryId: string) => {
+    setCatalog((prev) => {
+      if (!prev) return prev;
+      const target = prev.categories.find((c) => c.id === targetCategoryId);
+      if (!target) return prev;
+      const item = (prev.items ?? []).find((i) => i.id === itemId);
+      if (!item || item.categoryId === targetCategoryId) return prev;
+
+      const wasSelected = prev.categories.some((c) =>
+        c.selectedArtworkIds.includes(itemId)
+      );
+
+      return {
+        ...prev,
+        items: (prev.items ?? []).map((i) =>
+          i.id === itemId
+            ? { ...i, categoryId: targetCategoryId, title: target.name }
+            : i
+        ),
+        categories: prev.categories.map((c) => {
+          const without = c.selectedArtworkIds.filter((id) => id !== itemId);
+          if (c.id === targetCategoryId && wasSelected) {
+            return {
+              ...c,
+              selectedArtworkIds: Array.from(new Set([...without, itemId])),
+            };
+          }
+          return { ...c, selectedArtworkIds: without };
+        }),
+      };
+    });
+    setMoveItemId(null);
+    setMessage("✅ Fotoğraf kategoriye taşındı (Kaydet’i unutma)");
+  };
+
+  const addCategory = () => {
+    setCatalog((prev) => {
+      if (!prev) return prev;
+      const baseName = "Yeni kategori";
+      let name = baseName;
+      let n = 2;
+      const names = new Set(prev.categories.map((c) => c.name.toLowerCase()));
+      while (names.has(name.toLowerCase())) {
+        name = `${baseName} ${n++}`;
+      }
+      const id = `${slugifyCategoryName(name)}-${Date.now().toString(36).slice(-4)}`;
+      const neu: NewCatalogCategory = {
+        id,
+        name,
+        enabled: true,
+        sortOrder: prev.categories.length + 1,
+        intro: "",
+        selectedArtworkIds: [],
+      };
+      setActiveCatId(id);
+      return { ...prev, categories: [...prev.categories, neu] };
     });
   };
 
@@ -316,7 +425,7 @@ export default function AdminNewCatalogPage() {
     });
   };
 
-  /** Eski Uploads ile aynı API; yüklenen eserleri bu kategoriye seçili + kaydet. */
+  /** New Katalog’a özgü yükleme — artworks’e yazmaz. */
   const startCategoryUpload = async () => {
     if (!catalog || !activeCat) return;
     if (uploadFiles.length === 0) {
@@ -326,69 +435,55 @@ export default function AdminNewCatalogPage() {
     setUploading(true);
     setUploadProgress(null);
     setMessage("");
-    const createdIds: string[] = [];
+    let createdCount = 0;
     const errors: string[] = [];
     try {
       for (let i = 0; i < uploadFiles.length; i += UPLOAD_BATCH) {
         const batch = uploadFiles.slice(i, i + UPLOAD_BATCH);
-        setUploadProgress(`${Math.min(i + batch.length, uploadFiles.length)} / ${uploadFiles.length}`);
+        setUploadProgress(
+          `${Math.min(i + batch.length, uploadFiles.length)} / ${uploadFiles.length}`
+        );
         const form = new FormData();
-        form.set("category", activeCat.name);
+        form.set("categoryId", activeCat.id);
         for (const f of batch) form.append("files", f);
-        const res = await adminFetch("/api/admin/uploads", {
+        const res = await adminFetch("/api/admin/new/items/upload", {
           method: "POST",
           body: form,
         });
         const json = (await res.json().catch(() => ({}))) as {
           error?: string;
-          details?: string;
-          createdArtworks?: { id: string }[];
+          errors?: string[];
+          createdItems?: { id: string }[];
+          catalog?: NewCatalogConfig;
         };
         if (!res.ok) {
-          errors.push(
-            typeof json.details === "string"
-              ? `${json.error ?? "Hata"}: ${json.details}`
-              : json.error || "Yükleme hatası"
-          );
+          errors.push(json.error || "Yükleme hatası");
           continue;
         }
-        for (const a of json.createdArtworks ?? []) {
-          if (a?.id) createdIds.push(a.id);
+        if (json.catalog) {
+          setCatalog({
+            ...json.catalog,
+            items: Array.isArray(json.catalog.items) ? json.catalog.items : [],
+          });
+        }
+        createdCount += json.createdItems?.length ?? 0;
+        if (Array.isArray(json.errors) && json.errors.length) {
+          errors.push(...json.errors);
         }
       }
 
-      if (createdIds.length === 0) {
+      if (createdCount === 0) {
         setMessage(
           errors.length
             ? `❌ Yükleme: ${errors[0]}`
-            : "⚠️ Yeni eser oluşmadı (belki yinelenen dosya)."
+            : "⚠️ Yeni foto oluşmadı."
         );
         return;
       }
 
-      const mergedIds = Array.from(
-        new Set([...activeCat.selectedArtworkIds, ...createdIds])
-      );
-      const nextCatalog: NewCatalogConfig = {
-        ...catalog,
-        categories: catalog.categories.map((c) =>
-          c.id === activeCat.id
-            ? { ...c, selectedArtworkIds: mergedIds, enabled: true }
-            : c
-        ),
-      };
-      setCatalog(nextCatalog);
-      const saveRes = await adminFetch("/api/admin/new", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(nextCatalog),
-      });
-      const saved = (await saveRes.json()) as NewCatalogConfig;
-      setCatalog(saved);
       setUploadFiles([]);
-      await loadPicker(activeCat.name);
       setMessage(
-        `✅ ${createdIds.length} foto yüklendi, “${activeCat.name}” kategorisine eklendi ve kaydedildi.`
+        `✅ ${createdCount} foto New Katalog’a yüklendi (“${activeCat.name}”) ve kaydedildi.`
       );
     } catch (e) {
       alertUnlessAdminAuthError(e, "Yükleme başarısız");
@@ -436,24 +531,33 @@ export default function AdminNewCatalogPage() {
     });
   };
 
-  const syncCategories = async () => {
+  const importFromArtworks = async () => {
     setSyncing(true);
     setMessage("");
     try {
       const res = await adminFetch("/api/admin/new", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "sync-categories" }),
+        body: JSON.stringify({ action: "import-artworks" }),
       });
       const data = (await res.json()) as NewCatalogConfig;
-      setCatalog(data);
+      setCatalog({
+        ...data,
+        items: Array.isArray(data.items) ? data.items : [],
+      });
       setActiveCatId((prev) =>
-        data.categories.some((c) => c.id === prev) ? prev : data.categories[0]?.id || ""
+        data.categories.some((c) => c.id === prev)
+          ? prev
+          : data.categories[0]?.id || ""
       );
-      setMessage(`✅ ${data.categories.length} kategori senkronize edildi`);
+      setMessage(
+        `✅ Artworks’ten içe aktarıldı — ${data.categories.length} kategori, ${(data.items ?? []).length} foto (mevcut başlıklar korundu)`
+      );
     } catch (e) {
-      alertUnlessAdminAuthError(e, "Senkron başarısız");
-      setMessage(e instanceof Error ? `❌ ${e.message}` : "❌ Senkron başarısız");
+      alertUnlessAdminAuthError(e, "İçe aktarım başarısız");
+      setMessage(
+        e instanceof Error ? `❌ ${e.message}` : "❌ İçe aktarım başarısız"
+      );
     } finally {
       setSyncing(false);
     }
@@ -467,6 +571,7 @@ export default function AdminNewCatalogPage() {
       // Boş taslak satırları kayda yazma
       const pruned: NewCatalogConfig = {
         ...catalog,
+        items: catalog.items ?? [],
         categories: catalog.categories.map((c) => ({
           ...c,
           priceVariants: normalizeVariants(c.priceVariants),
@@ -520,8 +625,22 @@ export default function AdminNewCatalogPage() {
   const label = "block text-xs uppercase tracking-wider text-zinc-500 mb-1";
   const sortedCats = [...catalog.categories].sort((a, b) => a.sortOrder - b.sortOrder);
 
+  const itemsById = new Map((catalog.items ?? []).map((i) => [i.id, i]));
   const selectedOrdered = (activeCat?.selectedArtworkIds ?? [])
-    .map((id) => picker.find((p) => p.id === id))
+    .map((id) => {
+      const item = itemsById.get(id);
+      if (!item) return null;
+      return {
+        id: item.id,
+        title: item.title || "Untitled",
+        imageUrl: item.imageUrl,
+        thumbnailUrl: item.thumbnailUrl || "",
+        dimensions: item.dimensions || "",
+        priceTR: "",
+        priceUSD: "",
+        mediaType: item.mediaType,
+      } satisfies NewCatalogPickerItem;
+    })
     .filter((x): x is NewCatalogPickerItem => Boolean(x));
 
   return (
@@ -536,7 +655,7 @@ export default function AdminNewCatalogPage() {
                 /new
               </Link>
               {" · "}
-              Galeri fotoğraflarından tick ile seç, ilk fotoğrafı belirle.
+              Bağımsız CMS: kategori adı, foto başlığı ve yükleme burada.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -548,11 +667,12 @@ export default function AdminNewCatalogPage() {
             </Link>
             <button
               type="button"
-              onClick={() => void syncCategories()}
+              onClick={() => void importFromArtworks()}
               disabled={syncing}
               className="px-3 py-2 rounded-lg border border-zinc-700 text-sm text-zinc-200 disabled:opacity-50"
+              title="Artworks’teki kategorileri ve fotoları bir kez New Katalog’a kopyalar; mevcut isimleri ezmez"
             >
-              {syncing ? "Senkron…" : "Kategorileri senkronize et"}
+              {syncing ? "Aktarılıyor…" : "Artworks’ten içe aktar"}
             </button>
             <button
               type="button"
@@ -618,196 +738,303 @@ export default function AdminNewCatalogPage() {
           </div>
         ) : null}
 
-        <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 overflow-hidden">
+          <button
+            type="button"
+            className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-zinc-900/60"
+            onClick={() => setOpenPriceList((v) => !v)}
+          >
             <h2 className="font-medium">/new fiyat listesi</h2>
-            <div className="flex items-center gap-2">
-              <input
-                className="w-28 rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-sm"
-                placeholder="% (örn 10, -5)"
-                value={pricePercent}
-                onChange={(e) => setPricePercent(e.target.value)}
-              />
-              <button
-                type="button"
-                className="px-3 py-1.5 rounded border border-zinc-700 text-xs"
-                onClick={applyPercentAllCategories}
-              >
-                Tüm kategorilere % uygula
-              </button>
-            </div>
-          </div>
-
-          <div className="overflow-auto rounded-lg border border-zinc-800">
-            <table className="min-w-full text-xs">
-              <thead className="bg-zinc-900/80 text-zinc-400">
-                <tr>
-                  <th className="px-3 py-2 text-left">Kategori</th>
-                  <th className="px-3 py-2 text-left">Varyant</th>
-                  <th className="px-3 py-2 text-left">TRY</th>
-                  <th className="px-3 py-2 text-left">USD</th>
-                </tr>
-              </thead>
-              <tbody>
-                {sortedCats.flatMap((cat) => {
-                  const vars = normalizeVariants(cat.priceVariants);
-                  if (!vars.length) {
-                    return (
-                      <tr key={`${cat.id}-empty`} className="border-t border-zinc-800">
-                        <td className="px-3 py-2">{cat.name}</td>
-                        <td className="px-3 py-2 text-zinc-500" colSpan={3}>
-                          Fiyat yok — aşağıdan / soldan sıfırdan ekle
-                        </td>
-                      </tr>
-                    );
-                  }
-                  return vars.map((v, i) => (
-                    <tr key={`${cat.id}-${i}`} className="border-t border-zinc-800">
-                      <td className="px-3 py-2">{i === 0 ? cat.name : ""}</td>
-                      <td className="px-3 py-2">{v.size}</td>
-                      <td className="px-3 py-2">
-                        {Math.round(v.priceTRY).toLocaleString("tr-TR")} ₺
-                      </td>
-                      <td className="px-3 py-2">
-                        {typeof v.priceUSD === "number" && v.priceUSD > 0
-                          ? `$${Math.round(v.priceUSD).toLocaleString("en-US")}`
-                          : "—"}
-                      </td>
-                    </tr>
-                  ));
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-3">
-          <h2 className="font-medium">Katalog kapak fotoğrafı</h2>
-          <p className="text-xs text-zinc-500">
-            /new giriş ekranındaki büyük kapak. Boşsa geçici olarak ilk
-            kategorinin ilk fotoğrafı kullanılır.
-          </p>
-          {catalog.heroImage ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={displayMediaSrc(catalog.heroImage, 1200)}
-              alt="Kapak"
-              className="w-full max-h-56 object-cover rounded-lg bg-zinc-950 border border-zinc-800"
-            />
-          ) : (
-            <div className="h-28 rounded-lg border border-dashed border-zinc-700 grid place-items-center text-xs text-zinc-500">
-              Kapak yok
-            </div>
-          )}
-          <div className="flex flex-wrap gap-2 items-center">
-            <label className="cursor-pointer px-3 py-2 rounded-lg border border-zinc-700 text-sm hover:bg-zinc-800">
-              {heroUploading ? "Yükleniyor…" : "Kapak yükle"}
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                disabled={heroUploading}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = "";
-                  if (!f) return;
-                  void (async () => {
-                    setHeroUploading(true);
-                    setMessage("");
-                    try {
-                      const form = new FormData();
-                      form.set("file", f);
-                      const res = await adminFetch("/api/admin/new/upload", {
-                        method: "POST",
-                        body: form,
-                      });
-                      const data = (await res.json()) as {
-                        catalog?: NewCatalogConfig;
-                        error?: string;
-                      };
-                      if (!res.ok) throw new Error(data.error || "Yükleme başarısız");
-                      if (data.catalog) setCatalog(data.catalog);
-                      setMessage("✅ Kapak fotoğrafı kaydedildi");
-                    } catch (err) {
-                      alertUnlessAdminAuthError(err, "Kapak yüklenemedi");
-                      setMessage(
-                        err instanceof Error
-                          ? `❌ ${err.message}`
-                          : "❌ Kapak yüklenemedi"
-                      );
-                    } finally {
-                      setHeroUploading(false);
-                    }
-                  })();
-                }}
-              />
-            </label>
-            {catalog.heroImage ? (
-              <button
-                type="button"
-                className="px-3 py-2 rounded-lg border border-red-500/40 text-red-300 text-sm"
-                onClick={() => updateMeta("heroImage", "")}
-              >
-                Kapağı kaldır
-              </button>
-            ) : null}
-          </div>
-        </section>
-
-        <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-3">
-          <h2 className="font-medium">Sayfa metinleri</h2>
-          <div className="grid md:grid-cols-2 gap-3">
-            {(
-              [
-                ["brand", "Marka"],
-                ["subtitle", "Alt başlık"],
-                ["years", "Yıllar"],
-                ["tagline", "Etiket"],
-                ["artistName", "Sanatçı"],
-                ["artistRole", "Rol"],
-                ["website", "Website"],
-                ["instagram", "Instagram"],
-              ] as const
-            ).map(([key, title]) => (
-              <label key={key} className="block">
-                <span className={label}>{title}</span>
+            <span className="text-zinc-500 text-sm">{openPriceList ? "▲" : "▼"}</span>
+          </button>
+          {openPriceList ? (
+            <div className="px-4 pb-4 space-y-3 border-t border-zinc-800">
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-3">
                 <input
-                  className={field}
-                  value={String(catalog[key] ?? "")}
-                  onChange={(e) => updateMeta(key, e.target.value)}
+                  className="w-28 rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-sm"
+                  placeholder="% (örn 10, -5)"
+                  value={pricePercent}
+                  onChange={(e) => setPricePercent(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="px-3 py-1.5 rounded border border-zinc-700 text-xs"
+                  onClick={applyPercentAllCategories}
+                >
+                  Tüm kategorilere % uygula
+                </button>
+              </div>
+              <div className="overflow-auto rounded-lg border border-zinc-800">
+                <table className="min-w-full text-xs">
+                  <thead className="bg-zinc-900/80 text-zinc-400">
+                    <tr>
+                      <th className="px-3 py-2 text-left">Kategori</th>
+                      <th className="px-3 py-2 text-left">Varyant</th>
+                      <th className="px-3 py-2 text-left">TRY</th>
+                      <th className="px-3 py-2 text-left">USD</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sortedCats.flatMap((cat) => {
+                      const vars = normalizeVariants(cat.priceVariants);
+                      if (!vars.length) {
+                        return (
+                          <tr
+                            key={`${cat.id}-empty`}
+                            className="border-t border-zinc-800"
+                          >
+                            <td className="px-3 py-2">{cat.name}</td>
+                            <td className="px-3 py-2 text-zinc-500" colSpan={3}>
+                              Fiyat yok — aşağıdan / soldan sıfırdan ekle
+                            </td>
+                          </tr>
+                        );
+                      }
+                      return vars.map((v, i) => (
+                        <tr
+                          key={`${cat.id}-${i}`}
+                          className="border-t border-zinc-800"
+                        >
+                          <td className="px-3 py-2">
+                            {i === 0 ? cat.name : ""}
+                          </td>
+                          <td className="px-3 py-2">{v.size}</td>
+                          <td className="px-3 py-2">
+                            {Math.round(v.priceTRY).toLocaleString("tr-TR")} ₺
+                          </td>
+                          <td className="px-3 py-2">
+                            {typeof v.priceUSD === "number" && v.priceUSD > 0
+                              ? `$${Math.round(v.priceUSD).toLocaleString("en-US")}`
+                              : "—"}
+                          </td>
+                        </tr>
+                      ));
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
+        </section>
+
+        <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 overflow-hidden">
+          <button
+            type="button"
+            className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-zinc-900/60"
+            onClick={() => setOpenHero((v) => !v)}
+          >
+            <div>
+              <h2 className="font-medium">Katalog kapak fotoğrafları</h2>
+              <p className="text-xs text-zinc-500 mt-0.5">
+                {(catalog.heroImages ?? []).length} kapak · /new her girişte
+                rastgele biri
+              </p>
+            </div>
+            <span className="text-zinc-500 text-sm">{openHero ? "▲" : "▼"}</span>
+          </button>
+          {openHero ? (
+            <div className="px-4 pb-4 space-y-3 border-t border-zinc-800 pt-3">
+              <p className="text-xs text-zinc-500">
+                Birden fazla kapak ekleyebilirsin. Boşsa ilk kategorinin ilk
+                fotoğrafı kullanılır.
+              </p>
+              {(catalog.heroImages ?? []).length > 0 ? (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {(catalog.heroImages ?? []).map((url, idx) => (
+                    <div
+                      key={`${url}-${idx}`}
+                      className="relative rounded-lg border border-zinc-800 overflow-hidden bg-zinc-950"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={displayMediaSrc(url, 800)}
+                        alt={`Kapak ${idx + 1}`}
+                        className="w-full h-28 object-cover"
+                      />
+                      <button
+                        type="button"
+                        className="absolute top-1 right-1 px-2 py-0.5 text-[10px] rounded bg-black/70 border border-red-500/40 text-red-300"
+                        onClick={() => {
+                          const next = (catalog.heroImages ?? []).filter(
+                            (_, i) => i !== idx
+                          );
+                          setCatalog((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  heroImages: next,
+                                  heroImage: next[0] || "",
+                                }
+                              : prev
+                          );
+                        }}
+                      >
+                        Kaldır
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="h-24 rounded-lg border border-dashed border-zinc-700 grid place-items-center text-xs text-zinc-500">
+                  Kapak yok
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2 items-center">
+                <label className="cursor-pointer px-3 py-2 rounded-lg border border-zinc-700 text-sm hover:bg-zinc-800">
+                  {heroUploading ? "Yükleniyor…" : "Kapak ekle (çoklu)"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    disabled={heroUploading}
+                    onChange={(e) => {
+                      const list = e.target.files
+                        ? Array.from(e.target.files)
+                        : [];
+                      e.target.value = "";
+                      if (!list.length) return;
+                      void (async () => {
+                        setHeroUploading(true);
+                        setMessage("");
+                        try {
+                          const form = new FormData();
+                          for (const f of list) form.append("files", f);
+                          const res = await adminFetch("/api/admin/new/upload", {
+                            method: "POST",
+                            body: form,
+                          });
+                          const data = (await res.json()) as {
+                            catalog?: NewCatalogConfig;
+                            error?: string;
+                          };
+                          if (!res.ok)
+                            throw new Error(data.error || "Yükleme başarısız");
+                          if (data.catalog) {
+                            setCatalog({
+                              ...data.catalog,
+                              items: Array.isArray(data.catalog.items)
+                                ? data.catalog.items
+                                : [],
+                              heroImages: Array.isArray(data.catalog.heroImages)
+                                ? data.catalog.heroImages
+                                : data.catalog.heroImage
+                                  ? [data.catalog.heroImage]
+                                  : [],
+                            });
+                          }
+                          setMessage(
+                            `✅ ${list.length} kapak eklendi / kaydedildi`
+                          );
+                        } catch (err) {
+                          alertUnlessAdminAuthError(err, "Kapak yüklenemedi");
+                          setMessage(
+                            err instanceof Error
+                              ? `❌ ${err.message}`
+                              : "❌ Kapak yüklenemedi"
+                          );
+                        } finally {
+                          setHeroUploading(false);
+                        }
+                      })();
+                    }}
+                  />
+                </label>
+                {(catalog.heroImages ?? []).length > 0 ? (
+                  <button
+                    type="button"
+                    className="px-3 py-2 rounded-lg border border-red-500/40 text-red-300 text-sm"
+                    onClick={() => {
+                      setCatalog((prev) =>
+                        prev
+                          ? { ...prev, heroImages: [], heroImage: "" }
+                          : prev
+                      );
+                    }}
+                  >
+                    Tüm kapakları temizle
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+        </section>
+
+        <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 overflow-hidden">
+          <button
+            type="button"
+            className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-zinc-900/60"
+            onClick={() => setOpenPageTexts((v) => !v)}
+          >
+            <h2 className="font-medium">Sayfa metinleri</h2>
+            <span className="text-zinc-500 text-sm">
+              {openPageTexts ? "▲" : "▼"}
+            </span>
+          </button>
+          {openPageTexts ? (
+            <div className="px-4 pb-4 space-y-3 border-t border-zinc-800 pt-3">
+              <div className="grid md:grid-cols-2 gap-3">
+                {(
+                  [
+                    ["brand", "Marka"],
+                    ["subtitle", "Alt başlık"],
+                    ["years", "Yıllar"],
+                    ["tagline", "Etiket"],
+                    ["artistName", "Sanatçı"],
+                    ["artistRole", "Rol"],
+                    ["website", "Website"],
+                    ["instagram", "Instagram"],
+                  ] as const
+                ).map(([key, title]) => (
+                  <label key={key} className="block">
+                    <span className={label}>{title}</span>
+                    <input
+                      className={field}
+                      value={String(catalog[key] ?? "")}
+                      onChange={(e) => updateMeta(key, e.target.value)}
+                    />
+                  </label>
+                ))}
+              </div>
+              <label className="block">
+                <span className={label}>Fiyat açıklama metni</span>
+                <textarea
+                  className={`${field} min-h-[72px]`}
+                  value={catalog.priceNote ?? ""}
+                  onChange={(e) => updateMeta("priceNote", e.target.value)}
+                  placeholder="Farklı ölçüler ve renkler için talep edebilirsiniz..."
                 />
               </label>
-            ))}
-          </div>
-          <label className="block">
-            <span className={label}>Fiyat açıklama metni</span>
-            <textarea
-              className={`${field} min-h-[72px]`}
-              value={catalog.priceNote ?? ""}
-              onChange={(e) => updateMeta("priceNote", e.target.value)}
-              placeholder="Farklı ölçüler ve renkler için talep edebilirsiniz..."
-            />
-          </label>
-          <label className="block">
-            <span className={label}>Giriş metni</span>
-            <textarea
-              className={`${field} min-h-[80px]`}
-              value={catalog.intro}
-              onChange={(e) => updateMeta("intro", e.target.value)}
-            />
-          </label>
+              <label className="block">
+                <span className={label}>Giriş metni</span>
+                <textarea
+                  className={`${field} min-h-[80px]`}
+                  value={catalog.intro}
+                  onChange={(e) => updateMeta("intro", e.target.value)}
+                />
+              </label>
+            </div>
+          ) : null}
         </section>
 
         <div className="grid lg:grid-cols-[260px_1fr] gap-4">
           <aside className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3 space-y-2 self-start">
-            <div className="flex items-center justify-between px-1 mb-2">
+            <div className="flex items-center justify-between gap-2 px-1 mb-2">
               <h2 className="font-medium text-sm">Kategoriler</h2>
-              <span className="text-xs text-zinc-500">{sortedCats.length}</span>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-zinc-500">{sortedCats.length}</span>
+                <button
+                  type="button"
+                  onClick={addCategory}
+                  className="px-2 py-0.5 text-[11px] rounded border border-amber-500/40 text-amber-300"
+                >
+                  + Kategori
+                </button>
+              </div>
             </div>
             {sortedCats.length === 0 ? (
               <p className="text-sm text-zinc-500 px-1">
-                Henüz kategori yok. “Kategorileri senkronize et” ile galeri
-                kategorilerini oluştur.
+                Henüz kategori yok. “+ Kategori” veya “Artworks’ten içe aktar”.
               </p>
             ) : (
               sortedCats.map((cat, index) => (
@@ -860,11 +1087,20 @@ export default function AdminNewCatalogPage() {
             ) : (
               <>
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h2 className="text-lg font-medium">{activeCat.name}</h2>
-                    <p className="text-xs text-zinc-500 mt-1">
-                      Tick ile ekle. Sıra = gösterim sırası. İlk sıra = kapak / ilk
-                      fotoğraf.
+                  <div className="min-w-[220px] flex-1 space-y-2">
+                    <label className="block">
+                      <span className={label}>Kategori adı</span>
+                      <input
+                        className={`${field} text-lg font-medium`}
+                        value={activeCat.name}
+                        onChange={(e) =>
+                          patchCategory(activeCat.id, { name: e.target.value })
+                        }
+                      />
+                    </label>
+                    <p className="text-xs text-zinc-500">
+                      Tick ile yayınla. Sıra = gösterim sırası. Foto başlıklarını
+                      aşağıda düzenleyebilirsin.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-3">
@@ -906,11 +1142,9 @@ export default function AdminNewCatalogPage() {
                       Bu kategoriye foto yükle
                     </h3>
                     <p className="mt-1 text-[11px] text-zinc-500">
-                      Eski Uploads ile aynı sistem. Dosyalar{" "}
+                      Doğrudan New Katalog’a kaydolur (Artworks’e yazılmaz).{" "}
                       <span className="text-amber-300/90">{activeCat.name}</span>{" "}
-                      kategorisine kaydolur, otomatik seçilir ve kaydedilir
-                      (Yayında göster açılır). Uncategorized için sol listeden
-                      Uncategorized seç.
+                      altına eklenir, seçilir ve kaydedilir.
                     </p>
                   </div>
                   <div
@@ -1107,21 +1341,34 @@ export default function AdminNewCatalogPage() {
                             alt=""
                             className="w-14 h-14 object-cover rounded bg-zinc-900"
                           />
-                          <div className="flex-1 min-w-0">
-                            <div className="text-sm truncate">
-                              <span className="text-amber-400/90 mr-2">
+                          <div className="flex-1 min-w-0 space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span className="text-amber-400/90 text-sm shrink-0">
                                 #{String(index + 1).padStart(2, "0")}
                               </span>
-                              {item.title}
+                              <input
+                                className="min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-sm text-zinc-100"
+                                value={item.title}
+                                onChange={(e) =>
+                                  patchItem(item.id, { title: e.target.value })
+                                }
+                              />
                               {index === 0 ? (
-                                <span className="ml-2 text-[10px] uppercase tracking-wider text-emerald-400">
+                                <span className="text-[10px] uppercase tracking-wider text-emerald-400 shrink-0">
                                   İlk / Kapak
                                 </span>
                               ) : null}
                             </div>
-                            <div className="text-[11px] text-zinc-500 truncate">
-                              {item.dimensions}
-                            </div>
+                            <input
+                              className="w-full rounded border border-zinc-800 bg-transparent px-2 py-0.5 text-[11px] text-zinc-400"
+                              placeholder="Ölçü (opsiyonel)"
+                              value={item.dimensions}
+                              onChange={(e) =>
+                                patchItem(item.id, {
+                                  dimensions: e.target.value,
+                                })
+                              }
+                            />
                           </div>
                           <div className="flex flex-wrap gap-1">
                             <button
@@ -1166,16 +1413,14 @@ export default function AdminNewCatalogPage() {
                 <div>
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-sm font-medium text-zinc-200">
-                      Kategorideki galeri fotoğrafları
-                      {loadingPicker
-                        ? " — yükleniyor…"
-                        : ` (${selectedSet.size}/${picker.length} seçili)`}
+                      Kategorideki fotoğraflar
+                      {` (${selectedSet.size}/${picker.length} seçili)`}
                     </h3>
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
                         className="px-2.5 py-1 text-[11px] rounded border border-amber-500/40 text-amber-300 disabled:opacity-40"
-                        disabled={loadingPicker || picker.length === 0}
+                        disabled={picker.length === 0}
                         onClick={selectAllInCategory}
                       >
                         Tümünü seç
@@ -1184,7 +1429,6 @@ export default function AdminNewCatalogPage() {
                         type="button"
                         className="px-2.5 py-1 text-[11px] rounded border border-zinc-700 text-zinc-300 disabled:opacity-40"
                         disabled={
-                          loadingPicker ||
                           !activeCat ||
                           activeCat.selectedArtworkIds.length === 0
                         }
@@ -1195,28 +1439,30 @@ export default function AdminNewCatalogPage() {
                     </div>
                   </div>
                   <p className="mb-2 text-[11px] text-zinc-500">
-                    Tümünü seç → Kaydet → kategori “Yayında göster” açıksa /new’de
-                    yayınlanır.
+                    Tick = yayın. Fotoğrafa tıkla → kategori değiştir (başlık yeni
+                    kategori adı olur). Başlıkları Seçili sıradan da düzenleyebilirsin.
                   </p>
-                  {picker.length === 0 && !loadingPicker ? (
+                  {picker.length === 0 ? (
                     <p className="text-sm text-zinc-500">
-                      Bu kategoride galeri eseri yok.
+                      Bu kategoride foto yok. Yukarıdan yükle veya Artworks’ten
+                      içe aktar.
                     </p>
                   ) : (
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
                       {picker.map((item) => {
                         const checked = selectedSet.has(item.id);
                         const order = checked
-                          ? (activeCat.selectedArtworkIds.indexOf(item.id) + 1)
+                          ? activeCat.selectedArtworkIds.indexOf(item.id) + 1
                           : 0;
                         const src = displayMediaSrc(
                           item.thumbnailUrl || item.imageUrl,
                           640
                         );
+                        const menuOpen = moveItemId === item.id;
                         return (
-                          <label
+                          <div
                             key={item.id}
-                            className={`relative rounded-lg border overflow-hidden cursor-pointer ${
+                            className={`relative rounded-lg border overflow-hidden ${
                               checked
                                 ? "border-amber-500/60 ring-1 ring-amber-500/30"
                                 : "border-zinc-800"
@@ -1224,47 +1470,92 @@ export default function AdminNewCatalogPage() {
                           >
                             <input
                               type="checkbox"
-                              className="absolute top-2 left-2 z-10 h-4 w-4"
+                              className="absolute top-2 left-2 z-20 h-4 w-4"
                               checked={checked}
                               onChange={() => toggleArtwork(item.id)}
+                              title="Yayına ekle / çıkar"
                             />
-                            {isVideoUrl(item.imageUrl) || item.mediaType === "video" ? (
-                              <div className="h-36 bg-zinc-900 grid place-items-center text-xs text-zinc-400">
-                                Video
+                            <button
+                              type="button"
+                              className="absolute top-2 right-2 z-20 px-1.5 py-0.5 text-[10px] rounded bg-black/70 border border-zinc-600 text-zinc-200"
+                              onClick={() =>
+                                setMoveItemId((id) =>
+                                  id === item.id ? null : item.id
+                                )
+                              }
+                            >
+                              Kategori
+                            </button>
+                            <button
+                              type="button"
+                              className="block w-full text-left"
+                              onClick={() =>
+                                setMoveItemId((id) =>
+                                  id === item.id ? null : item.id
+                                )
+                              }
+                            >
+                              {isVideoUrl(item.imageUrl) ||
+                              item.mediaType === "video" ? (
+                                <div className="h-36 bg-zinc-900 grid place-items-center text-xs text-zinc-400">
+                                  Video
+                                </div>
+                              ) : (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={src}
+                                  alt={item.title}
+                                  className="w-full h-36 object-cover bg-zinc-900"
+                                  loading="lazy"
+                                />
+                              )}
+                            </button>
+                            {menuOpen ? (
+                              <div className="absolute inset-x-1 top-9 z-30 max-h-40 overflow-auto rounded-md border border-zinc-600 bg-zinc-950 shadow-xl p-1">
+                                <p className="px-2 py-1 text-[10px] text-zinc-500">
+                                  Taşı →
+                                </p>
+                                {sortedCats.map((c) => (
+                                  <button
+                                    key={c.id}
+                                    type="button"
+                                    disabled={c.id === activeCat.id}
+                                    className="w-full text-left px-2 py-1.5 text-[11px] rounded hover:bg-zinc-800 disabled:opacity-40 disabled:hover:bg-transparent"
+                                    onClick={() =>
+                                      moveItemToCategory(item.id, c.id)
+                                    }
+                                  >
+                                    {c.name}
+                                    {c.id === activeCat.id ? " (şu an)" : ""}
+                                  </button>
+                                ))}
                               </div>
-                            ) : (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                src={src}
-                                alt={item.title}
-                                className="w-full h-36 object-cover bg-zinc-900"
-                                loading="lazy"
-                              />
-                            )}
+                            ) : null}
                             <div className="p-2 text-[11px] leading-snug">
-                              <div className="truncate text-zinc-200">{item.title}</div>
+                              <div className="truncate text-zinc-200">
+                                {item.title}
+                              </div>
                               {checked ? (
                                 <div className="text-amber-400 mt-0.5">
                                   Seçili #{order}
                                   {order === 1 ? " · İlk" : ""}
                                 </div>
                               ) : (
-                                <div className="text-zinc-500 mt-0.5">Eklemek için işaretle</div>
+                                <div className="text-zinc-500 mt-0.5">
+                                  Eklemek için işaretle
+                                </div>
                               )}
                               {checked && order !== 1 ? (
                                 <button
                                   type="button"
                                   className="mt-1 text-[10px] text-emerald-300 underline"
-                                  onClick={(e) => {
-                                    e.preventDefault();
-                                    setAsFirst(item.id);
-                                  }}
+                                  onClick={() => setAsFirst(item.id)}
                                 >
                                   İlk fotoğraf yap
                                 </button>
                               ) : null}
                             </div>
-                          </label>
+                          </div>
                         );
                       })}
                     </div>

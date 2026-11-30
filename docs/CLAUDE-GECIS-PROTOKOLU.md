@@ -153,7 +153,7 @@ KURALLAR:
 Her 5 eserde: 1 tekli slayt + sonraki 4 kolaj slaytı; tekrar. Dot/scroll sayımı slayt bazlı.
 
 ### Foto kaynağı
-Admin’de tick ile `selectedArtworkIds` → `lib/artworks-io` kayıtlarından resolve. Görsel R2 URL’leri artworks’ten gelir; **fiyat** new-catalog’dan.
+New Katalog **bağımsız**: `config.items[]` (title, imageUrl, categoryId…) + kategori `selectedArtworkIds`. `/new` artworks’e canlı bakmaz. Artworks’ten one-way: admin “Artworks’ten içe aktar”. Kategori adı / foto başlığı `/admin/new` içinde düzenlenir.
 
 ---
 

@@ -366,14 +366,34 @@ export function NewCatalogApp() {
     };
   }, []);
 
+  const [heroPick, setHeroPick] = useState("");
+
+  useEffect(() => {
+    if (!catalog) return;
+    const pool = (
+      catalog.heroImages?.length
+        ? catalog.heroImages
+        : catalog.heroImage
+          ? [catalog.heroImage]
+          : []
+    )
+      .map((u) => u.trim())
+      .filter(Boolean);
+    if (pool.length === 0) {
+      const fallback =
+        firstStillUrl(catalog.categories.map((c) => c.coverUrl).filter(Boolean)) ||
+        "";
+      setHeroPick(fallback);
+      return;
+    }
+    setHeroPick(pool[Math.floor(Math.random() * pool.length)] || pool[0]);
+  }, [catalog]);
+
   if (error) return <div className="tk-error">{error}</div>;
   if (!catalog) return <div className="tk-loading">Katalog hazırlanıyor…</div>;
 
   const siteHref = catalog.website?.trim() || SITE_URL;
-  const heroSrc =
-    (catalog.heroImage || "").trim() ||
-    firstStillUrl(catalog.categories.map((c) => c.coverUrl).filter(Boolean)) ||
-    "";
+  const heroSrc = heroPick;
   const currencyMode =
     catalog.viewerGallery === "international"
       ? "usd"

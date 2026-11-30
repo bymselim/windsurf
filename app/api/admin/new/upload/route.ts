@@ -13,7 +13,7 @@ export const runtime = "nodejs";
 
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 
-/** POST multipart: file → katalog kapak (heroImage) */
+/** POST multipart: file(s) → katalog kapak listesine ekle (heroImages). */
 export async function POST(request: NextRequest) {
   if (!(await verifyAdminAuth(request))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -33,57 +33,76 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid multipart form" }, { status: 400 });
   }
 
-  const file = form.get("file");
-  if (!(file instanceof File)) {
+  const files = [
+    ...form.getAll("files"),
+    ...form.getAll("file"),
+  ].filter((x): x is File => x instanceof File);
+
+  if (files.length === 0) {
     return NextResponse.json({ error: "Dosya gerekli" }, { status: 400 });
   }
 
-  const raw = Buffer.from(await file.arrayBuffer());
-  if (!raw.length) {
-    return NextResponse.json({ error: "Dosya boş" }, { status: 400 });
-  }
-  if (raw.length > MAX_IMAGE_BYTES) {
-    return NextResponse.json({ error: "Dosya çok büyük (en fazla 12 MB)" }, { status: 400 });
+  const urls: string[] = [];
+  const errors: string[] = [];
+
+  for (const file of files) {
+    try {
+      const raw = Buffer.from(await file.arrayBuffer());
+      if (!raw.length) {
+        errors.push(`${file.name}: boş`);
+        continue;
+      }
+      if (raw.length > MAX_IMAGE_BYTES) {
+        errors.push(`${file.name}: çok büyük`);
+        continue;
+      }
+
+      let uploadBuf: Buffer;
+      try {
+        const resized = await sharp(raw)
+          .rotate()
+          .resize({
+            width: 2400,
+            height: 2400,
+            fit: "inside",
+            withoutEnlargement: true,
+          })
+          .jpeg({ quality: 88, mozjpeg: true })
+          .toBuffer();
+        uploadBuf = Buffer.from(resized);
+      } catch {
+        errors.push(`${file.name}: görsel okunamadı`);
+        continue;
+      }
+
+      const safeName = `hero-${randomUUID().slice(0, 8)}.jpg`;
+      const uploaded = await uploadPublicMedia(
+        "artworks/new-catalog",
+        safeName,
+        uploadBuf,
+        "image/jpeg"
+      );
+      urls.push(uploaded.url);
+    } catch (e) {
+      errors.push(
+        `${file.name}: ${e instanceof Error ? e.message : "yükleme hatası"}`
+      );
+    }
   }
 
-  let uploadBuf: Buffer;
-  try {
-    uploadBuf = await sharp(raw)
-      .rotate()
-      .resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true })
-      .jpeg({ quality: 88, mozjpeg: true })
-      .toBuffer();
-  } catch {
+  if (urls.length === 0) {
     return NextResponse.json(
-      { error: "Görsel okunamadı. JPG/PNG/WEBP deneyin." },
+      { error: errors[0] || "Yükleme başarısız", errors },
       { status: 400 }
     );
   }
 
-  const safeName = `hero-${randomUUID().slice(0, 8)}.jpg`;
-  let url: string;
-  try {
-    const uploaded = await uploadPublicMedia(
-      "artworks/new-catalog",
-      safeName,
-      uploadBuf,
-      "image/jpeg"
-    );
-    url = uploaded.url;
-  } catch (e) {
-    return NextResponse.json(
-      {
-        error:
-          e instanceof Error
-            ? `Yükleme başarısız: ${e.message}`
-            : "Yükleme başarısız",
-      },
-      { status: 502 }
-    );
-  }
-
   const catalog = await readNewCatalogConfig();
-  catalog.heroImage = url;
+  const heroImages = Array.from(
+    new Set([...(catalog.heroImages ?? []), ...urls])
+  );
+  catalog.heroImages = heroImages;
+  catalog.heroImage = heroImages[0] || "";
   const saved = await writeNewCatalogConfig(catalog);
-  return NextResponse.json({ url, catalog: saved });
+  return NextResponse.json({ urls, catalog: saved, errors });
 }

@@ -1,5 +1,7 @@
 import type { ErpData, ErpExpense, ErpOrder } from "./types";
 import { todayStr } from "./utils";
+import { getAllAccessLogs, type AccessLogEntry } from "@/lib/access-log";
+import { getAllGateLogs, type GateLogEntry } from "@/lib/gate-log";
 
 /** Pazartesi tarihi (YYYY-MM-DD) — haftalık yedek anahtarı. */
 export function weekStartKey(ref?: string): string {
@@ -106,9 +108,65 @@ function expensesToCsv(expenses: ErpExpense[]): string {
   return "\uFEFF" + [header.join(","), ...rows].join("\n");
 }
 
-export function buildWeeklyBackupMail(data: ErpData, refDate?: string) {
+function accessLogsToCsv(logs: AccessLogEntry[]): string {
+  const header = [
+    "id",
+    "fullName",
+    "phone",
+    "gallery",
+    "device",
+    "deviceName",
+    "ip",
+    "country",
+    "city",
+    "sessionStart",
+    "sessionEnd",
+    "pagesVisited",
+    "artworksViewed",
+    "orderClicked",
+  ];
+  const rows = logs.map((l) =>
+    [
+      l.id,
+      l.fullName,
+      l.phone,
+      l.gallery ?? "",
+      l.device,
+      l.deviceName ?? "",
+      l.ip,
+      l.country,
+      l.city ?? "",
+      l.sessionStart,
+      l.sessionEnd ?? "",
+      (l.pagesVisited || []).join("; "),
+      (l.artworksViewed || []).join("; "),
+      l.orderClicked ? "yes" : "no",
+    ]
+      .map(csvEscape)
+      .join(",")
+  );
+  return "\uFEFF" + [header.join(","), ...rows].join("\n");
+}
+
+function gateLogsToCsv(logs: GateLogEntry[]): string {
+  const header = ["id", "phone", "password", "ip", "date", "timestamp", "gallery"];
+  const rows = logs.map((l) =>
+    [l.id, l.phone, l.password, l.ip, l.date, l.timestamp, l.gallery]
+      .map(csvEscape)
+      .join(",")
+  );
+  return "\uFEFF" + [header.join(","), ...rows].join("\n");
+}
+
+export async function buildWeeklyBackupMail(data: ErpData, refDate?: string) {
   const date = refDate || todayStr();
   const weekKey = weekStartKey(date);
+
+  const [accessLogs, gateLogs] = await Promise.all([
+    getAllAccessLogs(),
+    getAllGateLogs(),
+  ]);
+
   const subject = `İş Paneli — Haftalık veri yedeği (${weekKey})`;
   const text = `Haftalık ERP yedeği (${weekKey})
 
@@ -117,6 +175,10 @@ Ekler:
 - erp-giderler-${weekKey}.json (${data.expenses.length} kayıt)
 - erp-siparisler-${weekKey}.csv
 - erp-giderler-${weekKey}.csv
+- access-logs-${weekKey}.json (${accessLogs.length} kayıt)
+- access-logs-${weekKey}.csv
+- gate-logs-${weekKey}.json (${gateLogs.length} kayıt)
+- gate-logs-${weekKey}.csv
 
 Bu e-posta otomatik yedekleme içindir.`;
 
@@ -126,8 +188,10 @@ Bu e-posta otomatik yedekleme içindir.`;
     <ul>
       <li>Siparişler: ${data.orders.length} kayıt</li>
       <li>Giderler: ${data.expenses.length} kayıt</li>
+      <li>Access log: ${accessLogs.length} kayıt</li>
+      <li>Gate log: ${gateLogs.length} kayıt</li>
     </ul>
-    <p style="color:#666;font-size:12px;">JSON ve CSV dosyaları ektedir.</p>
+    <p style="color:#666;font-size:12px;">JSON ve CSV dosyaları ektedir (ERP + loglar).</p>
   </div>`;
 
   const attachments = [
@@ -149,6 +213,26 @@ Bu e-posta otomatik yedekleme içindir.`;
     {
       filename: `erp-giderler-${weekKey}.csv`,
       content: expensesToCsv(data.expenses),
+      contentType: "text/csv; charset=utf-8",
+    },
+    {
+      filename: `access-logs-${weekKey}.json`,
+      content: JSON.stringify(accessLogs, null, 2),
+      contentType: "application/json",
+    },
+    {
+      filename: `access-logs-${weekKey}.csv`,
+      content: accessLogsToCsv(accessLogs),
+      contentType: "text/csv; charset=utf-8",
+    },
+    {
+      filename: `gate-logs-${weekKey}.json`,
+      content: JSON.stringify(gateLogs, null, 2),
+      contentType: "application/json",
+    },
+    {
+      filename: `gate-logs-${weekKey}.csv`,
+      content: gateLogsToCsv(gateLogs),
       contentType: "text/csv; charset=utf-8",
     },
   ];

@@ -111,7 +111,7 @@ export async function runErpScheduledEmails(options?: {
     if (settings.lastWeeklyBackupSent === weekKey && !options?.forceWeeklyBackup) {
       result.weeklyBackup = { sent: false, reason: "Bu hafta yedek zaten gönderildi" };
     } else {
-      const backup = buildWeeklyBackupMail(data, today);
+      const backup = await buildWeeklyBackupMail(data, today);
       await sendMail({
         to: settings.toEmail,
         subject: backup.subject,
@@ -161,7 +161,7 @@ export async function sendErpTestDaily(toEmail: string): Promise<void> {
 
 export async function sendErpTestWeeklyBackup(toEmail: string): Promise<void> {
   const data = await readErpData();
-  const backup = buildWeeklyBackupMail(data);
+  const backup = await buildWeeklyBackupMail(data);
   await sendMail({
     to: toEmail,
     subject: `[TEST] ${backup.subject}`,

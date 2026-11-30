@@ -3570,8 +3570,8 @@ Saygılarımla`;
                 <div className="card-title">✉ E-posta Bildirimleri</div>
                 <p className="hint" style={{ marginBottom: 12 }}>
                   Her sabah 07:00 (TR) günlük özet; ayın 1&apos;inde bir önceki ayın raporu;
-                  her Pazartesi sipariş + gider tam yedeği (JSON/CSV ek) gönderilir. Gmail için
-                  Vercel ortam değişkenlerine SMTP bilgilerini ekleyin.
+                  her Pazartesi sipariş + gider + access/gate log yedeği (JSON/CSV ek)
+                  gönderilir. Gmail için Vercel ortam değişkenlerine SMTP bilgilerini ekleyin.
                 </p>
                 {emailSettings ? (
                   <>

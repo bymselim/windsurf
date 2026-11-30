@@ -1,12 +1,25 @@
-/** /new seçmeli katalog — galeri eserlerinden tick ile derlenir. */
+/** /new seçmeli katalog — kendi medya öğeleriyle bağımsız CMS. */
 
-/** Galeri + /new ortak: kategorisiz yüklemeler. */
+/** Galeri + /new ortak etiket: kategorisiz yüklemeler. */
 export const UNCATEGORIZED_CATEGORY_NAME = "Uncategorized";
 
+/** New Katalog’a ait medya kaydı (artworks’ten bağımsız). */
+export type NewCatalogItem = {
+  id: string;
+  title: string;
+  imageUrl: string;
+  thumbnailUrl?: string;
+  dimensions?: string;
+  mediaType: "image" | "video";
+  /** Hangi New Katalog kategorisine ait (picker / yükleme). */
+  categoryId: string;
+  /** İçe aktarım izi; runtime bağımlılık değil. */
+  sourceArtworkId?: string;
+};
 
 export type NewCatalogCategory = {
   id: string;
-  /** Galeri kategori adı (Stone, Cosmo, …) */
+  /** New Katalog kategori adı (serbestçe değiştirilebilir). */
   name: string;
   enabled: boolean;
   sortOrder: number;
@@ -14,8 +27,9 @@ export type NewCatalogCategory = {
   /** Bu kategori için /new fiyat listesi varyantları (opsiyonel). */
   priceVariants?: NewCatalogPriceVariant[];
   /**
-   * Seçili eser id'leri — sıra = gösterim sırası.
-   * İlk eleman kapak / ilk fotoğraf.
+   * Seçili öğe id'leri — sıra = gösterim sırası.
+   * İlk eleman kapak / ilk fotoğraf (heroImage yoksa).
+   * Alan adı geriye uyumluluk için selectedArtworkIds.
    */
   selectedArtworkIds: string[];
 };
@@ -35,12 +49,19 @@ export type NewCatalogConfig = {
   intro: string;
   /** /new fiyat alanı açıklaması */
   priceNote: string;
-  /** Katalog kapak / hero fotoğrafı (ayrı yükleme). */
+  /**
+   * Geriye uyumluluk: tek kapak.
+   * Tercihen `heroImages` kullan; yoksa buradan türetilir.
+   */
   heroImage: string;
+  /** Katalog kapak fotoğrafları — /new her girişte birini rastgele gösterir. */
+  heroImages: string[];
   artistName: string;
   artistRole: string;
   website: string;
   instagram: string;
+  /** Tüm medya öğeleri (kategori bağımsız kütüphane). */
+  items: NewCatalogItem[];
   categories: NewCatalogCategory[];
   updatedAt: string;
 };
@@ -82,7 +103,10 @@ export type NewCatalogPublic = {
   tagline: string;
   intro: string;
   priceNote: string;
+  /** Bu istek/oturum için seçilmiş tek kapak (geriye uyumluluk). */
   heroImage: string;
+  /** Tüm kapak adayları — istemci her girişte rastgele seçebilir. */
+  heroImages: string[];
   artistName: string;
   artistRole: string;
   website: string;
