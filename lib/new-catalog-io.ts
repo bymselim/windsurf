@@ -305,7 +305,7 @@ export async function hydrateMissingSelectedItems(
 export async function importArtworksIntoNewCatalog(
   existing: NewCatalogConfig
 ): Promise<NewCatalogConfig> {
-  let config = ensureUncategorizedInCatalog(existing);
+  const config = ensureUncategorizedInCatalog(existing);
   const galleryCats = await readCategoriesFromFile();
   const artworks = await readArtworksFromFile();
 
