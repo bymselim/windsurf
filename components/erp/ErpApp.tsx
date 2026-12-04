@@ -21,6 +21,7 @@ import {
   deleteErpOrder,
   deleteErpRecurring,
   fetchErpData,
+  setErpReadOnly,
   fetchErpEmailSettings,
   fetchErpLabelSettings,
   saveErpEmailSettings,
@@ -553,7 +554,7 @@ function MonthBox({
   );
 }
 
-export default function ErpApp() {
+export default function ErpApp({ mirror = false }: { mirror?: boolean } = {}) {
   const router = useRouter();
   const [orders, setOrders] = useState<ErpOrder[]>([]);
   const [expenses, setExpenses] = useState<ErpExpense[]>([]);
@@ -615,6 +616,7 @@ export default function ErpApp() {
 
   const [newOrderCat, setNewOrderCat] = useState("");
   const [newExpCat, setNewExpCat] = useState("");
+  const [muhMultInput, setMuhMultInput] = useState("1.5");
   const [newSalaryProdName, setNewSalaryProdName] = useState("");
   const [newSalaryMgmtName, setNewSalaryMgmtName] = useState("");
   const [newExpSubCatByParent, setNewExpSubCatByParent] = useState<Record<string, string>>({});
@@ -675,7 +677,7 @@ export default function ErpApp() {
   const loadData = useCallback(async () => {
     showLoading("Veriler yükleniyor...");
     try {
-      const data = await fetchErpData();
+      const data = await fetchErpData({ mirror });
       applyErpData(data);
     } catch (e) {
       if (e instanceof AdminAuthError) return;
@@ -688,7 +690,12 @@ export default function ErpApp() {
     } finally {
       hideLoading();
     }
-  }, [showLoading, hideLoading, applyErpData]);
+  }, [showLoading, hideLoading, applyErpData, mirror]);
+
+  useEffect(() => {
+    setErpReadOnly(mirror);
+    return () => setErpReadOnly(false);
+  }, [mirror]);
 
   useEffect(() => {
     void loadData();
@@ -1358,6 +1365,19 @@ export default function ErpApp() {
     },
     [settings, persistSettings]
   );
+
+  useEffect(() => {
+    setMuhMultInput(String(settings.muhMultiplier ?? 1.5));
+  }, [settings.muhMultiplier]);
+
+  const saveMuhMultiplier = useCallback(async () => {
+    const n = Number(muhMultInput.replace(",", "."));
+    if (!Number.isFinite(n) || n <= 0) {
+      alert("Katsayı 0'dan büyük bir sayı olmalı (örn. 1.5).");
+      return;
+    }
+    await persistSettings({ ...settings, muhMultiplier: n });
+  }, [muhMultInput, settings, persistSettings]);
 
   const salaryAlloc = useMemo(
     () => ({
@@ -2194,7 +2214,7 @@ Saygılarımla`;
       <div className="shell">
         <aside className="sidebar">
           <div className="sb-logo">
-            <div className="sb-logo-t">⬡ İş Paneli</div>
+            <div className="sb-logo-t">{mirror ? "⬡ Muhasebe" : "⬡ İş Paneli"}</div>
             <div className="sb-logo-s" id="sync-status">
               {syncOk === null ? (
                 "…"
@@ -2217,7 +2237,7 @@ Saygılarımla`;
             {navBtn("giderler", "◎ Giderler")}
             {navBtn("yapilacaklar", "☑ Yapılacaklar")}
             {navBtn("raporlar", "◉ Raporlar")}
-            {navBtn("tanimlamalar", "⚙ Tanımlamalar")}
+            {!mirror && navBtn("tanimlamalar", "⚙ Tanımlamalar")}
             <button
               type="button"
               className="nav-item erp-logout-btn"
@@ -2250,12 +2270,16 @@ Saygılarımla`;
               <button type="button" className="btn sm danger" onClick={handleLogout}>
                 Çıkış
               </button>
-              <button type="button" className="btn sm primary" onClick={openOrderModal}>
-                + Sipariş
-              </button>
-              <button type="button" className="btn sm" onClick={openExpModal}>
-                + Gider
-              </button>
+              {!mirror && (
+                <button type="button" className="btn sm primary" onClick={openOrderModal}>
+                  + Sipariş
+                </button>
+              )}
+              {!mirror && (
+                <button type="button" className="btn sm" onClick={openExpModal}>
+                  + Gider
+                </button>
+              )}
               <button
                 type="button"
                 className="btn sm"
@@ -2273,7 +2297,7 @@ Saygılarımla`;
             {navBtn("giderler", "◎ Giderler", () => setMobileNavOpen(false))}
             {navBtn("yapilacaklar", "☑ Yapılacaklar", () => setMobileNavOpen(false))}
             {navBtn("raporlar", "◉ Raporlar", () => setMobileNavOpen(false))}
-            {navBtn("tanimlamalar", "⚙ Tanımlamalar", () => setMobileNavOpen(false))}
+            {!mirror && navBtn("tanimlamalar", "⚙ Tanımlamalar", () => setMobileNavOpen(false))}
             <Link
               href="/admin"
               className="nav-item erp-back-link"
@@ -2287,6 +2311,23 @@ Saygılarımla`;
           </nav>
 
           <div className="content">
+            {mirror && (
+              <div
+                className="card"
+                style={{
+                  marginBottom: 14,
+                  borderColor: "var(--amber)",
+                  fontSize: 13,
+                  color: "var(--text2)",
+                }}
+              >
+                Muhasebe yansıması · gelir kalemleri (sipariş toplamı, kapora, tahsilat) ×
+                {settings.muhMultiplier ?? 1.5} ile gösterilir · salt okunur. Katsayı:{" "}
+                <Link href="/erp" style={{ color: "var(--amber)" }}>
+                  ERP → Tanımlamalar
+                </Link>
+              </div>
+            )}
             {/* DASHBOARD */}
             <div className={`page${tab === "dashboard" ? " active" : ""}`} id="page-dashboard">
               <div id="d-alerts">{dashboard.alerts}</div>
@@ -3561,6 +3602,34 @@ Saygılarımla`;
                       </div>
                     ))}
                   </div>
+                </div>
+              </div>
+
+              <div className="card" style={{ marginTop: 14 }}>
+                <div className="card-title">Muhasebe yansıması (/muh) katsayısı</div>
+                <p className="hint" style={{ marginBottom: 12 }}>
+                  /muh sayfasında tüm gelir kalemleri (sipariş toplamı, kapora, tahsilat)
+                  bu katsayıyla çarpılarak gösterilir. Asıl ERP verisi değişmez.
+                </p>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    value={muhMultInput}
+                    onChange={(e) => setMuhMultInput(e.target.value)}
+                    style={{ maxWidth: 140 }}
+                  />
+                  <button
+                    type="button"
+                    className="btn sm primary"
+                    onClick={() => void saveMuhMultiplier()}
+                  >
+                    Kaydet
+                  </button>
+                  <Link href="/muh" className="btn sm" target="_blank">
+                    /muh’u aç ↗
+                  </Link>
                 </div>
               </div>
 

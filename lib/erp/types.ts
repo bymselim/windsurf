@@ -76,6 +76,8 @@ export interface ErpSettings {
   expSubCats?: Record<string, string[]>;
   /** Maaş giderlerini üretim / yönetim olarak ayırır. */
   salaryAllocation?: ErpSalaryAllocation;
+  /** /muh yansıma ekranında gelir kalemleri (toplam, kapora, tahsilat) bu katsayıyla çarpılır. */
+  muhMultiplier?: number;
 }
 
 export type ErpTodoStatus = "bekleyen" | "biten";

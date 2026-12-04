@@ -1,4 +1,4 @@
-import { adminFetch, getAdminAuthHeaders } from "@/lib/admin-auth-client";
+import { adminFetch as rawAdminFetch, getAdminAuthHeaders } from "@/lib/admin-auth-client";
 import type { ErpImportMode, ErpImportResult } from "@/lib/erp/import";
 import type {
   ErpData,
@@ -12,14 +12,32 @@ import type {
 import type { ErpEmailSettings, ErpEmailSectionKey } from "@/lib/erp/email-types";
 import type { ErpLabelSettings } from "@/lib/erp/label-types";
 
+let erpReadOnly = false;
+
+/** /muh yansıma ekranı: yazma isteklerini engeller (çarpılmış veri kaydedilmesin). */
+export function setErpReadOnly(value: boolean): void {
+  erpReadOnly = value;
+}
+
+const adminFetch: typeof rawAdminFetch = (input, init) => {
+  const method = String(init?.method ?? "GET").toUpperCase();
+  if (erpReadOnly && method !== "GET" && method !== "HEAD") {
+    return Promise.reject(new Error("Yansıma ekranı salt okunur — değişiklik yapılamaz."));
+  }
+  return rawAdminFetch(input, init);
+};
+
 function headers(json = true): HeadersInit {
   const h: Record<string, string> = { ...getAdminAuthHeaders() };
   if (json) h["Content-Type"] = "application/json";
   return h;
 }
 
-export async function fetchErpData(): Promise<ErpData> {
-  const res = await adminFetch("/api/admin/erp", { headers: headers() });
+export async function fetchErpData(options?: { mirror?: boolean }): Promise<ErpData> {
+  const res = await adminFetch(
+    options?.mirror ? "/api/admin/erp?mirror=1" : "/api/admin/erp",
+    { headers: headers() }
+  );
   if (!res.ok) throw new Error("Veriler yüklenemedi");
   return res.json();
 }

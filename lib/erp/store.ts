@@ -238,6 +238,30 @@ function normalizeSettings(raw: unknown): ErpSettings {
     expCats: expCats.length ? expCats : [...DEF_EXP_CATS],
     expSubCats,
     salaryAllocation: { productionNames, managementNames },
+    muhMultiplier: normalizeMuhMultiplier(s.muhMultiplier),
+  };
+}
+
+export const DEFAULT_MUH_MULTIPLIER = 1.5;
+
+export function normalizeMuhMultiplier(raw: unknown): number {
+  const n = typeof raw === "number" ? raw : Number(String(raw ?? "").replace(",", "."));
+  if (!Number.isFinite(n) || n <= 0) return DEFAULT_MUH_MULTIPLIER;
+  return Math.min(100, Math.round(n * 10000) / 10000);
+}
+
+/** Yansıma (/muh): sipariş gelir alanlarını katsayıyla çarpar; kaynak veriye dokunmaz. */
+export function applyMuhMirror(data: ErpData): ErpData {
+  const k = normalizeMuhMultiplier(data.settings.muhMultiplier);
+  const mul = (v: number) => Math.round(v * k * 100) / 100;
+  return {
+    ...data,
+    orders: data.orders.map((o) => ({
+      ...o,
+      toplam: mul(o.toplam),
+      kapora: mul(o.kapora),
+      tahsilat: mul(o.tahsilat),
+    })),
   };
 }
 
@@ -853,7 +877,7 @@ export async function importErpData(
       const expCats = Array.isArray(incoming.expCats)
         ? incoming.expCats.map(String).filter(Boolean)
         : curSettings.expCats;
-      await saveErpSettings({ orderCats, expCats });
+      await saveErpSettings({ ...curSettings, orderCats, expCats });
       result.settingsUpdated = true;
     }
   }

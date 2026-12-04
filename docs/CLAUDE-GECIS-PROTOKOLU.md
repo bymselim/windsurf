@@ -96,6 +96,7 @@ KURALLAR:
 | `/verify-your-art` | Sertifika PIN doğrulama |
 | `/admin`, `/ERP` | Admin dashboard + ERP |
 | `/vadmin` | Sertifika yönetimi (ayrı şifre) |
+| `/muh` | ERP yansıması (salt okunur): sipariş toplam/kapora/tahsilat × `settings.muhMultiplier` (varsayılan 1.5; ERP → Tanımlamalar’dan ayarlanır). Veri `GET /api/admin/erp?mirror=1` ile sunucuda çarpılır, asıl veri değişmez |
 | `/ozel` | Özel giriş (SelimGate) → `/new` (`/selim` buraya yönlenir) |
 | Brand site (home/katalog/ben-kimim…) | **Revert edildi** — tekrar ekleme |
 

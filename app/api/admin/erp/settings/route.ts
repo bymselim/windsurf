@@ -27,6 +27,32 @@ export async function PUT(request: NextRequest) {
         )
       : current.expSubCats ?? {};
 
-  const settings = await saveErpSettings({ orderCats, expCats, expSubCats });
+  const rawAlloc =
+    body?.salaryAllocation && typeof body.salaryAllocation === "object"
+      ? (body.salaryAllocation as Record<string, unknown>)
+      : null;
+  const toNames = (v: unknown, fallback: string[]) =>
+    Array.isArray(v) ? v.map(String).map((x) => x.trim()).filter(Boolean) : fallback;
+  const salaryAllocation = rawAlloc
+    ? {
+        productionNames: toNames(
+          rawAlloc.productionNames,
+          current.salaryAllocation?.productionNames ?? []
+        ),
+        managementNames: toNames(
+          rawAlloc.managementNames,
+          current.salaryAllocation?.managementNames ?? []
+        ),
+      }
+    : current.salaryAllocation;
+
+  const settings = await saveErpSettings({
+    orderCats,
+    expCats,
+    expSubCats,
+    salaryAllocation,
+    muhMultiplier:
+      body?.muhMultiplier !== undefined ? body.muhMultiplier : current.muhMultiplier,
+  });
   return NextResponse.json({ settings });
 }
