@@ -2311,23 +2311,6 @@ Saygılarımla`;
           </nav>
 
           <div className="content">
-            {mirror && (
-              <div
-                className="card"
-                style={{
-                  marginBottom: 14,
-                  borderColor: "var(--amber)",
-                  fontSize: 13,
-                  color: "var(--text2)",
-                }}
-              >
-                Muhasebe yansıması · gelir kalemleri (sipariş toplamı, kapora, tahsilat) ×
-                {settings.muhMultiplier ?? 1.5} ile gösterilir · salt okunur. Katsayı:{" "}
-                <Link href="/erp" style={{ color: "var(--amber)" }}>
-                  ERP → Tanımlamalar
-                </Link>
-              </div>
-            )}
             {/* DASHBOARD */}
             <div className={`page${tab === "dashboard" ? " active" : ""}`} id="page-dashboard">
               <div id="d-alerts">{dashboard.alerts}</div>
